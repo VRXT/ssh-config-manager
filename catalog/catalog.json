@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": 2,
+  "version": 3,
   "name": "SSH Config Manager",
   "categories": [
     {
@@ -1606,7 +1606,7 @@
           "note": "This adds the PostgreSQL project's own repository and installs PostgreSQL 18 from it. PostgreSQL listens on the server itself only, and no password is set: connect with 'sudo -u postgres psql'."
         }
       ],
-      "notes": "PostgreSQL listens on the server itself only (port 5432). No password is set: on Linux, connect with 'sudo -u postgres psql'. Removing it keeps the databases."
+      "notes": "PostgreSQL listens on the server itself only (port 5432). No password is set: on Linux, connect with 'sudo -u postgres psql'. Removing it keeps the databases. With Homebrew on a Mac the programs are not put on your PATH: run 'brew link postgresql@18 --force', or call them from $(brew --prefix postgresql@18)/bin."
     },
     {
       "id": "mariadb",
@@ -1633,7 +1633,8 @@
       },
       "flags": [
         "root",
-        "service"
+        "service",
+        "opens-port"
       ],
       "variants": [
         {
@@ -1759,7 +1760,7 @@
       "docs": "https://valkey.io/topics/installation/",
       "check": "valkey-server --version",
       "pkg": {
-        "apt": "valkey",
+        "apt": "valkey-server",
         "dnf": "valkey",
         "yum": "valkey",
         "zypper": "valkey",
@@ -1769,6 +1770,7 @@
         "pkg": "valkey"
       },
       "service": {
+        "apt": "valkey-server",
         "dnf": "valkey",
         "yum": "valkey",
         "pacman": "valkey",
@@ -3208,7 +3210,7 @@
           "note": "The program goes into ~/.local/bin for your user only: that folder must be on your PATH. Then add eval \"$(zoxide init bash)\" to ~/.bashrc, or eval \"$(zoxide init zsh)\" to ~/.zshrc."
         }
       ],
-      "notes": "After the install, add eval \"$(zoxide init bash)\" to ~/.bashrc, or eval \"$(zoxide init zsh)\" to ~/.zshrc. The Debian and Ubuntu packages are old: zoxide itself recommends its install script there."
+      "notes": "After the install, add eval \"$(zoxide init bash)\" to ~/.bashrc, or eval \"$(zoxide init zsh)\" to ~/.zshrc. The Debian and Ubuntu packages are old: zoxide itself recommends its install script there. openSUSE Leap has no zoxide package; Tumbleweed has."
     },
     {
       "id": "ollama",
@@ -3444,11 +3446,13 @@
           "flags": [
             "remote-script",
             "user-scope",
+            "modifies-shell-rc",
+            "auto-updates",
             "telemetry",
             "no-uninstall"
           ],
           "scriptUrl": "https://chatgpt.com/codex/install.sh",
-          "note": "Codex is installed for your user only. The script needs curl. If 'codex' is not found afterwards, log in again so that your PATH is read anew."
+          "note": "Codex is installed for your user only, in ~/.local/bin, and a PATH line is added to ~/.bashrc, ~/.zshrc or ~/.profile. The script needs curl, tar and a sha256 tool. If 'codex' is not found afterwards, log in again so that your PATH is read anew. To remove it, delete ~/.local/bin/codex and the folder ~/.codex."
         },
         {
           "id": "npm",
@@ -3509,8 +3513,7 @@
         "opkg": "tcpdump"
       },
       "flags": [
-        "root",
-        "network"
+        "root"
       ],
       "notes": "tcpdump needs root to capture. What it prints can hold passwords and other data that is sent without encryption."
     },
@@ -3530,8 +3533,7 @@
         "pacman": "whois",
         "apk": "whois",
         "brew": "whois"
-      },
-      "epel": true
+      }
     },
     {
       "id": "socat",
@@ -3559,7 +3561,7 @@
       "category": "essentials",
       "homepage": "https://www.gnu.org/software/screen/",
       "docs": "https://www.gnu.org/software/screen/manual/screen.html",
-      "check": "screen --version",
+      "check": "command -v screen",
       "pkg": {
         "apt": "screen",
         "dnf": "screen",
@@ -3664,7 +3666,8 @@
         "pacman": "httpie",
         "apk": "httpie",
         "brew": "httpie"
-      }
+      },
+      "epel": true
     },
     {
       "id": "ansible",
@@ -3676,7 +3679,7 @@
       "check": "ansible --version",
       "pkg": {
         "apt": "ansible",
-        "dnf": "ansible-core",
+        "dnf": "ansible",
         "yum": "ansible",
         "zypper": "ansible",
         "pacman": "ansible",
@@ -3699,7 +3702,6 @@
         "yum": "lynis",
         "zypper": "lynis",
         "pacman": "lynis",
-        "apk": "lynis",
         "brew": "lynis"
       },
       "epel": true,
@@ -3729,14 +3731,14 @@
         "yum": "haproxy",
         "zypper": "haproxy",
         "pacman": "haproxy",
-        "apk": "haproxy",
-        "pkg": "haproxy"
+        "apk": "haproxy"
       },
       "flags": [
         "root",
         "service",
         "opens-port"
-      ]
+      ],
+      "notes": "On FreeBSD the package comes without a configuration file: write /usr/local/etc/haproxy.conf, then run 'sysrc haproxy_enable=YES' and 'service haproxy start'."
     }
   ],
   "commands": [
@@ -4250,7 +4252,7 @@
       "pack": "network",
       "icon": "radio-tower",
       "title": "Listening ports",
-      "description": "Every TCP/UDP port the server is listening on and the owning process.",
+      "description": "Every port the server is listening on and the owning process (TCP and UDP; on macOS, TCP only).",
       "os": [
         "linux",
         "macos",
@@ -4841,7 +4843,7 @@
       "pack": "packages",
       "icon": "workspace-trusted",
       "title": "Install security updates only",
-      "description": "Installs only the updates that fix security issues.",
+      "description": "Installs security updates now. On Debian and Ubuntu it installs what unattended-upgrades is set to allow, which can include other stable updates.",
       "os": [
         "linux"
       ],
@@ -4950,7 +4952,8 @@
       ],
       "needsRoot": true,
       "danger": "changes",
-      "interactive": true
+      "interactive": true,
+      "note": "On Arch and openSUSE the wheel group may not use sudo until its line in the sudoers file is switched on (run visudo), and on openSUSE the group may have to be made first."
     },
     {
       "id": "user-add-pubkey",
@@ -5144,7 +5147,7 @@
         }
       ],
       "needsRoot": false,
-      "danger": "safe",
+      "danger": "changes",
       "interactive": true
     },
     {
@@ -5582,7 +5585,7 @@
       "pack": "files",
       "icon": "tools",
       "title": "Reset web folder permissions",
-      "description": "Sets every folder to 755 and every file to 644 under a path. This cannot be undone.",
+      "description": "Sets every folder to 755 and every file to 644 under a path. Files lose their execute bit and any special bits, so do not use it on a folder that holds programs, scripts or keys. This cannot be undone.",
       "os": [
         "linux",
         "macos",
@@ -6416,7 +6419,8 @@
       "icon": "gist-secret",
       "title": "Look for exposed secrets",
       "description": "Looks for keys and passwords in places where others can read them.",
-      "prompt": "Look for secrets that are stored where they should not be: world-readable private keys and .env files, passwords in shell history or in process command lines, and config files with credentials that other users can read. Report the path and the kind of secret only. Never print the secret itself."
+      "prompt": "Look for secrets that are stored where they should not be: world-readable private keys and .env files, passwords in shell history or in process command lines, and config files with credentials that other users can read. Report the path and the kind of secret only. Never print the secret itself.",
+      "note": "To find a secret the assistant has to read the file it is in, so what the file holds is sent to the assistant's provider even though it is not printed. Do not run this where that is not acceptable."
     },
     {
       "id": "ai-compromise-check",
@@ -6648,7 +6652,7 @@
       "icon": "git-branch",
       "title": "Review the Git state of a repository",
       "description": "Shows uncommitted changes, unpushed commits and how far behind the folder is.",
-      "prompt": "Look at the Git repository in the current folder: the branch, uncommitted and untracked files, commits that are not pushed, how far it is behind its remote, and stashes. Summarise the state and tell me whether it is safe to pull. Do not commit, pull, push or reset anything."
+      "prompt": "Look at the Git repository in the current folder: the branch, uncommitted and untracked files, commits that are not pushed, how far it is behind its remote, and stashes. Summarise the state and tell me whether it is safe to pull. Do not fetch, commit, pull, push or reset anything: for the remote, go by what the repository already knows."
     },
     {
       "id": "ai-env-config",

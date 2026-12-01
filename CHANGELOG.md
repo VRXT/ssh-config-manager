@@ -19,6 +19,26 @@
   setup, and once after such a line was typed, with **Show Its Text** one click away. It is the same
   text, nothing is added or hidden, and nothing runs until you press Enter
 
+**Fixed**
+
+- **Market**, after a check of every package name against the real repositories of Ubuntu, Debian,
+  Fedora, Rocky Linux, Alpine and openSUSE, and a read of every entry:
+  - Valkey on Debian and Ubuntu installs `valkey-server`, the package that is really there, so
+    removing it removes it
+  - Lynis is no longer offered on Alpine, which has no package for it
+  - HTTPie on RHEL and its rebuilds switches on EPEL first, where its package is; whois no longer
+    does, since its package is in the system's own list; Ansible there is the full `ansible`
+  - **Open a shell in a container** is marked as something that can change things, so its command
+    is shown first
+  - **Check if Installed** for GNU Screen no longer says "Not installed" when it is installed
+  - HAProxy on FreeBSD is not started without the configuration file it needs, and a note says
+    what to do
+  - MariaDB warns that it may open a port; tcpdump no longer says it changes the network setup
+  - Notes that were missing: what **Reset web folder permissions** does to programs and keys,
+    where the wheel group does not grant sudo, PostgreSQL's programs with Homebrew, what the Codex
+    install script changes, and that the prompt **Look for exposed secrets** makes the assistant
+    read the files it checks
+
 ## 0.9.2
 
 **Fixed**
