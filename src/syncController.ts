@@ -2,9 +2,9 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { writeBackup } from './backups';
 import { missingKeys } from './keys';
-import { DEFAULT_CONFIG, Store, collapseHome, expandHome } from './store';
+import { LocalSettings, Patch, Raw, SetFailure } from './localSettings';
+import { DEFAULT_CONFIG, Store, collapseHome } from './store';
 import {
   SYNC_MODES, SyncMode, addInclude, cloudFolders, decideCopy, hasInclude, hashFile, hashText, isLinkTo, makeLink, removeInclude, samePath,
   unlinkToCopy, writeContent,
@@ -23,6 +23,13 @@ export interface SyncStatus {
 
 const SHARED_NAME = 'ssh_config';
 
+/** the settings could not be changed: the reason is one the user is told with its own buttons (localSettings.ts) */
+class SettingsNotSaved extends Error {
+  constructor(readonly failure: SetFailure) {
+    super(failure.message);
+  }
+}
+
 /** Connects the three sync modes of sync.ts to VS Code: settings, prompts, watching, status. */
 export class SyncController implements vscode.Disposable {
   private readonly changed = new vscode.EventEmitter<void>();
@@ -40,12 +47,11 @@ export class SyncController implements vscode.Disposable {
     this.subs.push(
       store.onDidChange(() => this.schedule()),
       vscode.window.onDidChangeWindowState(s => s.focused && this.schedule(200)),
-      vscode.workspace.onDidChangeConfiguration(e => {
-        if (e.affectsConfiguration('sshManager.sync')) {
-          this.watch();
-          this.schedule(200);
-          this.changed.fire();
-        }
+      // the sync settings are others now, or the window is sure of them again
+      this.settings.onDidChange(() => {
+        this.watch();
+        this.schedule(200);
+        this.changed.fire();
       }),
     );
     this.watch();
@@ -54,28 +60,52 @@ export class SyncController implements vscode.Disposable {
 
   // ---- settings (per computer: paths differ between machines)
 
-  private get cfg(): vscode.WorkspaceConfiguration {
-    return vscode.workspace.getConfiguration('sshManager');
+  private get settings(): LocalSettings {
+    return this.store.settings;
   }
 
   get mode(): SyncMode {
-    const m = this.cfg.get<string>('sync.mode');
-    return m === 'copy' || m === 'link' || m === 'include' ? m : 'off';
+    return this.settings.values.syncMode;
   }
 
   /** Full path of the shared file ('' when none is set). */
   get shared(): string {
-    const raw = (this.cfg.get<string>('sync.file') ?? '').trim();
-    return raw ? path.resolve(expandHome(raw)) : '';
+    return this.settings.values.syncFile;
   }
 
-  private async save(mode: SyncMode, shared: string): Promise<void> {
-    await this.cfg.update('sync.mode', mode === 'off' ? undefined : mode, vscode.ConfigurationTarget.Global);
-    await this.cfg.update('sync.file', shared ? collapseHome(shared) : undefined, vscode.ConfigurationTarget.Global);
+  /** Writes the settings in one go; throws when they were not saved. */
+  private async save(patch: Patch): Promise<void> {
+    const r = await this.settings.set(patch);
+    if (!r.ok) {
+      throw new SettingsNotSaved(r);
+    }
+  }
+
+  /** Puts the three settings back as they were: the step on disk that belongs to them did not work. */
+  private async putBack(raw: Raw): Promise<void> {
+    await this.settings.set({ configFile: raw.configFile, syncMode: raw.syncMode ?? 'off', syncFile: raw.syncFile });
+  }
+
+  /** True, with the question asked, when this window is not sure of its settings: nothing is set up, synced or turned off on a guess. */
+  private waits(why: string): boolean {
+    if (!this.settings.values.held) {
+      return false;
+    }
+    void this.settings.askHeld(why);
+    return true;
+  }
+
+  /**
+   * Where the content is kept that the config file and the shared file both had after the last sync. It belongs to the
+   * pair: when another config file is chosen (or another one counts because the settings changed elsewhere), nothing is
+   * known about that file and the shared one, so two files that differ are a question and never a silent copy.
+   */
+  private baseKeyOf(config: string, shared: string): string {
+    return `sync.base:${config}\n${shared}`;
   }
 
   private get baseKey(): string {
-    return `sync.base:${this.shared}`;
+    return this.baseKeyOf(this.store.configPath, this.shared);
   }
 
   get status(): SyncStatus {
@@ -129,7 +159,8 @@ export class SyncController implements vscode.Disposable {
   }
 
   private schedule(delay = 700): void {
-    if (this.mode !== 'copy' || !this.shared) {
+    // a window that is not sure of its settings copies nothing by itself
+    if (this.mode !== 'copy' || !this.shared || this.settings.values.held) {
       return;
     }
     clearTimeout(this.timer);
@@ -138,6 +169,12 @@ export class SyncController implements vscode.Disposable {
 
   /** Brings the two copies in line. `interactive`: asked for by the user, so report the result. */
   async syncNow(interactive: boolean): Promise<void> {
+    if (this.settings.values.held) {
+      if (interactive) {
+        this.waits('Sync waits.');
+      }
+      return;
+    }
     if (this.mode !== 'copy' || !this.shared) {
       if (interactive) {
         vscode.window.showInformationMessage(this.status.message);
@@ -156,6 +193,8 @@ export class SyncController implements vscode.Disposable {
       const remote = hashFile(shared);
       const action = decideCopy(local, remote, this.state.get<string>(this.baseKey));
       if (action === 'push') {
+        // what the shared file held is kept: a copy that should not have been made can be taken back
+        this.keepShared(shared);
         writeContent(shared, fs.readFileSync(this.store.configPath, 'utf8'));
         await this.settled(local);
       } else if (action === 'pull') {
@@ -188,6 +227,17 @@ export class SyncController implements vscode.Disposable {
     }
   }
 
+  /** Saves the shared file's text as a backup before it is written over. A backup that fails does not stop the sync. */
+  private keepShared(shared: string): void {
+    try {
+      if (fs.existsSync(shared)) {
+        this.store.saveBackup(fs.readFileSync(shared, 'utf8'));
+      }
+    } catch {
+      // as for an edit of the config file
+    }
+  }
+
   private async settled(hash: string | undefined): Promise<void> {
     this.conflict = false;
     await this.state.update(this.baseKey, hash);
@@ -215,11 +265,19 @@ export class SyncController implements vscode.Disposable {
       const mine = 'Keep This Computer’s';
       const theirs = 'Use the Shared File';
       const compare = 'Compare';
+      // the two files the question is about
+      const pair = this.baseKey;
       for (;;) {
         const pick = await vscode.window.showWarningMessage(
           'SSH config sync: this computer and the shared file were both changed. Which one do you want to keep? The other is saved as a backup.',
           mine, theirs, compare,
         );
+        if (this.baseKey !== pair || this.mode !== 'copy' || this.settings.values.held) {
+          // Another config file or shared file counts by now, sync is off, or the window is not sure of its settings any
+          // more: the answer was given about two other files. The next look asks again if there is something to ask.
+          this.schedule(200);
+          break;
+        }
         if (pick === compare) {
           await vscode.commands.executeCommand('vscode.diff', vscode.Uri.file(this.shared), vscode.Uri.file(this.store.configPath), 'Shared file ↔ This computer');
           continue;
@@ -240,7 +298,7 @@ export class SyncController implements vscode.Disposable {
     try {
       if (keep === 'local') {
         const theirs = fs.existsSync(shared) ? fs.readFileSync(shared, 'utf8') : '';
-        writeBackup(this.store.backupDir, theirs);
+        this.store.saveBackup(theirs);
         writeContent(shared, fs.readFileSync(this.store.configPath, 'utf8'));
       } else {
         this.store.replace(fs.readFileSync(shared, 'utf8')); // backs up this computer's copy
@@ -258,6 +316,9 @@ export class SyncController implements vscode.Disposable {
 
   /** The guided setup: pick a way, pick the file, bring the two in line, explain the keys. */
   async setup(preset?: SyncMode): Promise<boolean> {
+    if (this.waits('Sync was not set up.')) {
+      return false;
+    }
     let mode = preset && preset !== 'off' ? preset : undefined;
     if (!mode) {
       const picked = await vscode.window.showQuickPick(
@@ -286,33 +347,52 @@ export class SyncController implements vscode.Disposable {
 
     // leave the previous arrangement cleanly before making the new one
     if (this.mode !== 'off' && (this.mode !== mode || !samePath(this.shared || shared, shared))) {
-      await this.turnOff(true);
+      if (!(await this.turnOff(true))) {
+        return false;
+      }
     }
 
     try {
       this.store.backupNow();
-      const which = await this.reconcile(this.store.configPath, shared);
+      const which = await this.reconcile(this.store.configPath, shared, mode);
       if (!which) {
         return false;
       }
+      // The settings first, then the step on disk: a link or an Include line that the settings know nothing about
+      // would read as "Not syncing". When the step on disk fails, the settings are put back.
+      const before = this.settings.values.raw;
+      const config = this.store.configPath;
       if (mode === 'copy') {
-        await this.save('copy', shared);
-        await this.state.update(`sync.base:${shared}`, hashFile(shared));
+        await this.save({ syncMode: 'copy', syncFile: collapseHome(shared) });
+        await this.state.update(this.baseKeyOf(config, shared), hashFile(shared));
         await this.state.update(`sync.last:${shared}`, Date.now());
       } else if (mode === 'link') {
-        makeLink(this.store.configPath, shared);
-        await this.save('link', shared);
+        await this.save({ syncMode: 'link', syncFile: collapseHome(shared) });
+        try {
+          makeLink(config, shared);
+        } catch (e) {
+          await this.putBack(before);
+          throw e;
+        }
       } else {
-        // the hosts now live in the shared file: ~/.ssh/config keeps only the Include line
-        // (its old content is in the backup taken above)
-        fs.mkdirSync(path.dirname(DEFAULT_CONFIG), { recursive: true, mode: 0o700 });
-        fs.writeFileSync(DEFAULT_CONFIG, addInclude('', shared), { mode: 0o600 });
-        await this.cfg.update('configFile', collapseHome(shared), vscode.ConfigurationTarget.Global);
-        await this.save('include', shared);
+        await this.save({ configFile: collapseHome(shared), syncMode: 'include', syncFile: collapseHome(shared) });
+        try {
+          // the hosts now live in the shared file: ~/.ssh/config keeps only the Include line
+          // (its old content is in the backup taken above)
+          fs.mkdirSync(path.dirname(DEFAULT_CONFIG), { recursive: true, mode: 0o700 });
+          fs.writeFileSync(DEFAULT_CONFIG, addInclude('', shared), { mode: 0o600 });
+        } catch (e) {
+          await this.putBack(before);
+          throw e;
+        }
       }
       this.error = undefined;
       this.conflict = false;
     } catch (e: any) {
+      if (e instanceof SettingsNotSaved) {
+        void this.settings.report(e.failure);
+        return false;
+      }
       const hint = mode === 'link' && (e?.code === 'EPERM' || e?.code === 'EACCES')
         ? ' Windows needs Developer Mode or administrator rights for links. "Copy both ways" works without them.'
         : '';
@@ -377,6 +457,11 @@ export class SyncController implements vscode.Disposable {
     if (!chosen?.length) {
       return undefined;
     }
+    if (chosen[0].scheme !== 'file') {
+      // a window that is connected to a server may browse the server's files: the shared file is read on this computer
+      void vscode.window.showWarningMessage('Choose a file on this computer. A file on the remote machine cannot be read from here.');
+      return undefined;
+    }
     return picked.action === 'file' ? chosen[0].fsPath : path.join(chosen[0].fsPath, SHARED_NAME);
   }
 
@@ -385,14 +470,21 @@ export class SyncController implements vscode.Disposable {
    * Returns how it went ('moved' = this computer's config was put into the shared file),
    * or undefined when the user cancelled.
    */
-  private async reconcile(local: string, shared: string): Promise<'moved' | 'shared' | 'same' | undefined> {
+  private async reconcile(local: string, shared: string, mode: SyncMode): Promise<'moved' | 'shared' | 'same' | undefined> {
     const mine = fs.existsSync(local) ? fs.readFileSync(local, 'utf8') : '';
+    // "Include" was set up before and the settings do not know it (it was set up from a window connected to a server, with
+    // a version that kept the settings there): this config is nothing but the Include line. The hosts are in the shared
+    // file already; the line must never be written into it as "this computer's config".
+    const onlyTheLine = mode === 'include' && hasInclude(mine, shared) && !removeInclude(mine, shared).trim();
     if (!fs.existsSync(shared)) {
+      if (onlyTheLine) {
+        throw new Error('the shared file does not exist, and this config only points at it');
+      }
       writeContent(shared, mine);
       return 'moved';
     }
     const theirs = fs.readFileSync(shared, 'utf8');
-    if (hashText(mine) === hashText(theirs)) {
+    if (onlyTheLine || hashText(mine) === hashText(theirs)) {
       return 'same';
     }
     if (!mine.trim()) {
@@ -411,33 +503,60 @@ export class SyncController implements vscode.Disposable {
       return 'shared';
     }
     if (pick === useMine) {
-      writeBackup(this.store.backupDir, theirs);
+      this.store.saveBackup(theirs);
       writeContent(shared, mine);
       return 'moved';
     }
     return undefined;
   }
 
-  /** Stops syncing and leaves this computer with a normal, complete config of its own. */
-  async turnOff(quiet = false): Promise<void> {
+  /**
+   * Stops syncing and leaves this computer with a normal, complete config of its own. False when it did not happen.
+   *
+   * The settings first, then the step on disk: when the settings cannot be saved, nothing on disk is touched and sync
+   * stays as it is (a config that is half undone while the settings still say "syncing" was undone a second time by
+   * the next try, which doubled its hosts). When the step on disk fails, sync is off all the same, and the user is told.
+   */
+  async turnOff(quiet = false): Promise<boolean> {
+    if (this.waits('Sync was not turned off.')) {
+      return false;
+    }
     const mode = this.mode;
     const shared = this.shared;
+    const config = this.store.configPath;
+    const patch: Patch = { syncMode: 'off', syncFile: undefined };
+    let included: string | undefined;
+    if (mode === 'link' && shared) {
+      try {
+        this.store.backupNow();
+      } catch {
+        // as for an edit of the config file
+      }
+    } else if (mode === 'include' && shared) {
+      const local = fs.existsSync(DEFAULT_CONFIG) ? fs.readFileSync(DEFAULT_CONFIG, 'utf8') : '';
+      // Only a config that holds the Include line is put together again. Without the line there is nothing to undo:
+      // the file is this computer's own already, and adding the shared hosts to it would double them.
+      included = hasInclude(local, shared) ? local : undefined;
+      // ~/.ssh/config is a complete config again: it is the one to manage (written together with the rest)
+      patch.configFile = undefined;
+    }
+    const saved = await this.settings.set(patch);
+    if (!saved.ok) {
+      void this.settings.report(saved);
+      return false;
+    }
     try {
       if (mode === 'link' && shared) {
-        this.store.backupNow();
-        unlinkToCopy(this.store.configPath);
-      } else if (mode === 'include' && shared) {
-        const local = fs.existsSync(DEFAULT_CONFIG) ? fs.readFileSync(DEFAULT_CONFIG, 'utf8') : '';
-        const own = removeInclude(local, shared).trim();
+        unlinkToCopy(config);
+      } else if (included !== undefined) {
+        const own = removeInclude(included, shared).trim();
         const theirs = fs.existsSync(shared) ? fs.readFileSync(shared, 'utf8') : '';
-        writeBackup(backupFolderOf(DEFAULT_CONFIG), local);
+        this.store.saveBackup(included, backupFolderOf(DEFAULT_CONFIG));
         fs.writeFileSync(DEFAULT_CONFIG, theirs + (own ? (theirs.endsWith('\n') ? '\n' : '\n\n') + own + '\n' : ''), { mode: 0o600 });
-        await this.cfg.update('configFile', undefined, vscode.ConfigurationTarget.Global);
       }
     } catch (e: any) {
       vscode.window.showErrorMessage(`SSH Config Manager: could not turn sync off cleanly: ${e?.message ?? e}`);
     }
-    await this.save('off', '');
     this.error = undefined;
     this.conflict = false;
     this.watch();
@@ -446,6 +565,7 @@ export class SyncController implements vscode.Disposable {
     if (!quiet && mode !== 'off') {
       vscode.window.showInformationMessage('Sync is off. This computer keeps its own copy of the config; the shared file was left as it is.');
     }
+    return true;
   }
 
   dispose(): void {

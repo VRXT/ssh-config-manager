@@ -104,6 +104,8 @@ export interface StartHost {
   note: string;
   fav: boolean;
   status: Status;
+  /** what the server runs, as far as it is known already (`Ubuntu 24.04`); '' when it is not */
+  system: string;
   /** "Project" or "Project / subfolder" */
   folder: string;
   readonly: boolean;
@@ -149,6 +151,7 @@ export function buildStartModel(
   included: readonly Doc[],
   recent: readonly string[],
   statusOf: (name: string) => Status | undefined,
+  systemOf?: (h: Host) => string | undefined,
 ): StartModel {
   const usable = (h: Host) => !!connectName(h);
   const seen = new Map<Host, StartHost>();
@@ -172,11 +175,12 @@ export function buildStartModel(
         note: h.attrs.note ?? '',
         fav: !!h.attrs.fav && h.attrs.fav !== '0' && !h.readonly,
         status: statusOf(name) ?? 'unknown',
+        system: systemOf?.(h) ?? '',
         folder,
         readonly: h.readonly,
         hay: '',
       };
-      r.hay = [r.alias, r.detail, r.provider, r.folder, r.note, ...tags].join(' ').toLowerCase();
+      r.hay = [r.alias, r.detail, r.provider, r.folder, r.note, r.system, ...tags].join(' ').toLowerCase();
       seen.set(h, r);
     }
     return r;

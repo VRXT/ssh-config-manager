@@ -126,6 +126,18 @@ test('hosts of an included file cannot be starred or edited from the page', () =
   assert.strictEqual(s.loose[0].editable, true);
 });
 
+test('a host says what its server runs once that is known, and can be found by it', () => {
+  const known = { 'store-web-1': 'Ubuntu 24.04', colima: 'Alpine 3.20' };
+  const s = m.buildStartModel(doc, [inc], [], name => status[name], h => known[h.alias]);
+  const web = s.folders[0].subfolders[0].hosts[0];
+  assert.strictEqual(web.system, 'Ubuntu 24.04');
+  assert.ok(web.hay.includes('ubuntu 24.04'));
+  assert.strictEqual(s.included[0].hosts[0].system, 'Alpine 3.20', 'also for a host of an included file');
+  assert.strictEqual(s.loose[0].system, '', 'nothing while it is not known');
+  // without anyone to ask (the page of an older caller), every host simply has none
+  assert.ok(build().folders[0].subfolders[0].hosts.every(h => h.system === ''));
+});
+
 test('the manifest offers exactly the values the page understands', () => {
   const props = require('../package.json').contributes.configuration.properties;
   assert.deepStrictEqual(props['sshManager.startPage.open'].enum.slice().sort(), [...m.START_MODES].sort());

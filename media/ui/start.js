@@ -68,11 +68,40 @@ function marked(text) {
 }
 
 const spoken = (h, sub) =>
-  `${h.alias}, ${sub || 'no address'}, ${h.status === 'up' ? 'up' : h.status === 'down' ? 'down' : 'not checked'}. Enter to ${DOES[S.primary]}.`;
+  `${h.alias}, ${sub || 'no address'}, ${h.system ? h.system + ', ' : ''}${h.status === 'up' ? 'up' : h.status === 'down' ? 'down' : 'not checked'}. Enter to ${DOES[S.primary]}.`;
 const folderNote = f => (f.down ? `${f.total} · ${f.down} down` : String(f.total));
 
-const act = (label, title, fn, cls) =>
-  el('span', { class: 'act' + (cls ? ' ' + cls : ''), role: 'button', title, 'aria-label': title, onclick: e => { e.stopPropagation(); fn(); } }, label);
+// What the small buttons of a tile show: line drawings on a 16 by 16 grid, in the color of the text. A page has no
+// icon font, and a character such as the bolt is drawn as a colored emoji by some systems.
+const DRAWN = {
+  terminal: 'M2 3.5h12v9H2z M4.75 6.5l2 1.5-2 1.5 M8.5 10h2.75',
+  window: 'M2 3.5h12v9H2z M2 6.25h12',
+  newWindow: 'M5 5V2.5h9V10h-2.5 M2 5.5h9.5v8H2z M2 8h9.5',
+  scripts: 'M9.25 1.75 3.5 9H8l-1.25 5.25L12.5 7H8z',
+  fav: 'M8 1.9l1.85 3.8 4.15.6-3 2.95.7 4.15L8 11.45 4.3 13.4 5 9.25 2 6.3l4.15-.6z',
+  edit: 'M10.75 2.5l2.75 2.75L5.5 13.25l-3.25.5.5-3.25z M9.25 4 12 6.75',
+};
+
+function drawn(name) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  const path = document.createElementNS(NS, 'path');
+  path.setAttribute('d', DRAWN[name]);
+  svg.append(path);
+  return svg;
+}
+
+const cap = text => text.charAt(0).toUpperCase() + text.slice(1);
+
+// A small button inside a tile. The tile is a <button> itself, so these are spans; Tab reaches them
+// while their tile has the focus, and Enter or Space presses them (see the keyboard part below).
+// `label` is shown next to the drawing only in a tile that is wide enough for it (see start.css).
+const act = (name, title, fn, label, cls) =>
+  el('span', { class: 'act' + (cls ? ' ' + cls : ''), role: 'button', tabindex: '0', 'data-act': name, title, 'aria-label': title, onclick: e => { e.stopPropagation(); fn(); } },
+    drawn(name), label && el('span', { class: 'l' }, label));
 
 function tile(h, sec, showFolder) {
   const key = sec + '|' + h.name;
@@ -88,11 +117,15 @@ function tile(h, sec, showFolder) {
     el('span', { class: 'grow' },
       el('span', { class: 'a' }, marked(h.alias), h.fav && el('span', { class: 'star', 'aria-hidden': 'true' }, '★')),
       el('span', { class: 'd' }, sub ? marked(sub) : ' '),
-      h.tags.length ? el('span', { class: 'chips' }, h.tags.slice(0, 4).map(t => el('span', { class: 'chip' }, '#' + t))) : null),
+      // what the server runs, when a script or Detect System found that out before; then the tags
+      h.system || h.tags.length ? el('span', { class: 'chips' + (h.system ? ' sys' : '') },
+        h.system && el('span', { class: 'chip os', title: 'The system this server runs' }, h.system),
+        h.tags.slice(0, 4).map(t => el('span', { class: 'chip' }, '#' + t))) : null),
     el('span', { class: 'acts' },
-      ['terminal', 'window', 'newWindow'].filter(k => k !== S.primary).map(k => act(LABEL[k], DOES[k], () => connect(h, key, k))),
-      h.editable && act(h.fav ? '★' : '☆', h.fav ? 'Remove from favorites' : 'Add to favorites', () => send('favorite', { name: h.name }), 'icon' + (h.fav ? ' on' : '')),
-      h.editable && act('✎', 'Edit host', () => send('edit', { name: h.name }), 'icon')));
+      ['terminal', 'window', 'newWindow'].filter(k => k !== S.primary).map(k => act(k, cap(DOES[k]), () => connect(h, key, k), LABEL[k])),
+      act('scripts', 'Run a script, or install an app (Shift+Enter)', () => send('scripts', { name: h.name })),
+      h.editable && act('fav', h.fav ? 'Remove from favorites' : 'Add to favorites', () => send('favorite', { name: h.name }), '', h.fav ? 'on' : ''),
+      h.editable && act('edit', 'Edit host', () => send('edit', { name: h.name }))));
 }
 
 // ---------------------------------------------------------------- sections
@@ -197,11 +230,11 @@ function stats() {
 
 function header() {
   if (!S.opts.banner) {
-    return el('div', { class: 'slim' }, el('h1', {}, 'SSH Home'), stats());
+    return el('div', { class: 'slim' }, el('h1', {}, 'SCM Home'), stats());
   }
   return el('div', { class: 'banner' },
     el('img', { src: S.art.banner, alt: '' }), el('div', { class: 'shade' }),
-    el('div', { class: 'txt' }, el('h1', {}, 'SSH Home'), el('p', {}, 'Pick a server and you are in.'), stats()));
+    el('div', { class: 'txt' }, el('h1', {}, 'SCM Home'), el('p', {}, 'Pick a server and you are in.'), stats()));
 }
 
 function foot() {
@@ -231,8 +264,11 @@ function render() {
       el('div', { id: 'toast', role: 'status', 'aria-live': 'polite' })));
     document.getElementById('q').focus();
   }
-  // a redraw (a status came in, a setting changed) must not take the keyboard away from a host
-  const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.key : '';
+  // a redraw (a status came in, a setting changed) must not take the keyboard away from a host, or from a button inside it
+  const active = document.activeElement;
+  const home = active && active.closest ? active.closest('.tile') : null;
+  const focused = home ? home.dataset.key : '';
+  const focusedAct = home && active !== home ? active.dataset.act : '';
   document.getElementById('home').className = 'home ' + S.opts.density;
   document.getElementById('header').replaceChildren(header());
   document.getElementById('hint').textContent = `Search, then Enter: ${DOES[S.primary]} · ${S.mac ? '⌘' : 'Ctrl'}+Enter: terminal`;
@@ -240,7 +276,12 @@ function render() {
   document.getElementById('foot').replaceChildren(...foot());
   if (focused) {
     const again = [...document.querySelectorAll('.tile')].find(t => t.dataset.key === focused);
-    if (again) again.focus({ preventScroll: true });
+    if (again) {
+      // the tile first: its buttons only exist for the keyboard while it has the focus
+      again.focus({ preventScroll: true });
+      const inner = focusedAct && [...again.querySelectorAll('.act')].find(a => a.dataset.act === focusedAct);
+      if (inner) inner.focus({ preventScroll: true });
+    }
   }
 }
 
@@ -287,7 +328,8 @@ function receive(state) {
 
 // ---------------------------------------------------------------- keyboard
 // Type anywhere to search. Arrows walk the hosts as the grid they are drawn in. Enter in the search
-// box takes the first host. Esc clears. "/" goes back to the search box.
+// box takes the first host. Esc clears. "/" goes back to the search box. Shift+Enter opens a host's
+// scripts, and Tab from a host goes through the small buttons inside it.
 
 function vertical(tiles, from, down) {
   const a = from.getBoundingClientRect();
@@ -308,25 +350,30 @@ document.addEventListener('keydown', e => {
   if (!q) return;
   const active = document.activeElement;
   const tiles = [...document.querySelectorAll('.tile')];
-  const at = tiles.indexOf(active);
+  // the host the focus is on, or inside of
+  const at = tiles.indexOf(active && active.closest ? active.closest('.tile') : null);
   const typing = active === q;
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     if (!tiles.length || active.tagName === 'SELECT') return;
     e.preventDefault();
     if (at < 0) { if (e.key === 'ArrowDown') tiles[0].focus(); return; }
-    const next = vertical(tiles, active, e.key === 'ArrowDown');
+    const next = vertical(tiles, tiles[at], e.key === 'ArrowDown');
     if (next) next.focus(); else if (e.key === 'ArrowUp') q.focus();
   } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && at >= 0) {
     e.preventDefault();
     const next = tiles[at + (e.key === 'ArrowRight' ? 1 : -1)];
     if (next) next.focus();
+  } else if (e.key === 'Enter' && e.shiftKey && !e.metaKey && !e.ctrlKey && (at >= 0 || (typing && tiles.length && words().length))) {
+    // the same key as in the Hosts panel: the host's scripts, apps and ready-made commands
+    e.preventDefault();
+    send('scripts', { name: tiles[Math.max(at, 0)].dataset.name });
   } else if (e.key === 'Enter' && typing) {
     // only after a search: a stray Enter on the freshly opened page must not connect to anything
     if (tiles.length && words().length) { e.preventDefault(); tiles[0].dispatchEvent(new MouseEvent('click', { metaKey: e.metaKey, ctrlKey: e.ctrlKey })); }
   } else if (e.key === 'Enter' && at >= 0 && (e.metaKey || e.ctrlKey)) {
     e.preventDefault();
     tiles[at].dispatchEvent(new MouseEvent('click', { metaKey: true }));
-  } else if ((e.key === 'Enter' || e.key === ' ') && active && active.getAttribute('role') === 'button' && active.tagName === 'A') {
+  } else if ((e.key === 'Enter' || e.key === ' ') && active && active.getAttribute('role') === 'button' && (active.tagName === 'A' || active.classList.contains('act'))) {
     e.preventDefault();
     active.click();
   } else if (e.key === 'Escape') {

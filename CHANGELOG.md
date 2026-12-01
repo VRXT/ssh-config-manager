@@ -1,5 +1,149 @@
 # Changelog
 
+## Unreleased
+
+**New**
+
+- **Scripts**: save the commands you run on your servers and run them on a host with one click. Press
+  the new bolt on a host's row and choose **Show Scripts Here**: your favorite scripts, the ones you
+  ran last and all of them by folder appear as rows under the host, and a click runs one. The same
+  menu opens the Market for that host. A terminal opens to the host and runs the script.
+  **SSH Manager: Run Script…**, or Shift+Enter on a selected host, offers the same as a list; with
+  several hosts selected the script runs on each
+- A **Scripts page** to write and organize them (**SSH Manager: Open Scripts Page**): folders, tags
+  and favorites, a different text per system, **Needs root** (through sudo or doas, which ask you
+  for the password themselves), and `{{questions}}` that are asked when the script runs. Each script
+  either **stays connected** afterwards or **shows its result and ends the session**
+- A **Scripts list beside your terminal**: a click types a script into the terminal you are in,
+  without pressing Enter (a script that has to be packed into one line shows its text first). The
+  questions before typing have a **Don't Ask Again** button: it types the script and switches them
+  off, so a click then puts the script into the active terminal at once and you press Enter
+  yourself. **Settings → Scripts & Market → Ask before typing** (`sshManager.scripts.askBeforeTyping`)
+  switches them back on; running a script asks as before. In a **Remote-SSH window** the shells
+  you open there count as terminals of the host the window is connected to, once a folder or a file
+  of that host is open in the window; a task, a debug session or a terminal on your own computer is
+  asked about. It
+  sits next to the terminal: it is put there once, the first time you open the list, connect to a
+  host in a terminal, or run a script, and a message says so. It can also sit in a tab of its own in the bottom panel or in the
+  SSH side bar (**Move Scripts Panel…**). Next to the terminal, the terminal's own buttons for a new
+  terminal and for splitting show only while the pointer or the cursor is in the terminal; the
+  Terminal menu and the keyboard shortcuts always work. Moving the list uses a command that other editors built on VS Code may not have: there the
+  list stays in its own tab, and you can drag it
+- A script with a text of its own for Linux, macOS or another system is typed into a terminal of
+  this computer as plain text, the one for this computer: `ifconfig`, not a packed line. That is
+  done when the terminal's own shell stands at its prompt (macOS, Linux and the BSDs). With
+  something else in front (an ssh you typed yourself, tmux, a container) the terminal's system is
+  not known, and the packed line that finds it out is typed as before; so it is for a script with a
+  text for one package manager or for systemd
+- **The right commands for each server**: the extension looks up what a server runs (Ubuntu, Alpine,
+  macOS, Windows, …, and its package manager) the first time that matters, with one login in the
+  background that only reads and never asks for a password. Right-click a host → **Detect System** or
+  **Set System…** to do it yourself. The system is shown in the host's tooltip and on the home page.
+  When you point a host at another server, the system that was looked up before is no longer used
+- **Market**: 65 apps to install (Docker, nginx, PostgreSQL, Node.js, Tailscale, …) and over 100
+  ready-made commands for disks, services, logs, Docker, Git and more, each in the form the server's
+  system needs. **Install on…**, **Check if Installed**, **Uninstall…**, or **Add to My Scripts** to
+  keep an editable copy
+- **Pictures in the Market**: every app has a picture. 39 of the 65 apps show a logo: 35 from the
+  free Simple Icons set and 4 that are the project's own, taken from a repository of the project or
+  of its maker under the open licence there. The other 26 show an outline icon that says what the
+  tool does. An app of a catalog you added never shows a logo. Every ready-made command has an icon of its own. The Scripts page
+  and the Market have their own illustration
+- The command is **shown before it runs**: the first time on a host, every time for installing or
+  removing an app, and every time for a destructive one. You can switch that off for your own scripts,
+  not for the Market. Entries that download a script, add a software source, change the firewall or
+  could lock you out of SSH say so in plain words
+- The Market catalog **updates itself**: one small file from the extension's GitHub repository, at
+  most once a day, when you open the Market or a host's list of apps. It can be switched off, and you
+  can add **catalogs of your own** (a file or an https address); their entries are marked as not
+  checked and are shown before every run, and a copy you save from one is shown again before its
+  first run on a host. Showing a host's scripts (**Show Scripts Here**, or its **Run Script…** list)
+  never fetches a catalog
+- The **setup wizard** has two new steps, **Scripts** and **Market**: where the Scripts list sits
+  (three pictures to choose from), which buttons a host shows, and whether the catalog updates itself
+- **Settings → Scripts & Market** for all of it, also as `sshManager.scripts.*` and
+  `sshManager.market.*` settings. The ones that decide when you are asked first, what a click does,
+  whether a server's system is looked up, and where catalogs come from are read from your user
+  settings only: a folder you open cannot change them
+- Your scripts are kept in `ssh-config-scripts.json` next to the SSH config, so they follow the config
+  to your other computers when sync is set up; a change made in another window or on another computer
+  is picked up by itself. When the config moves to a place that has scripts of its own, you are asked
+  before the two lists are merged, and you are asked before scripts are brought over when the window
+  did not see the place change. **Export Scripts…** and **Import Scripts…** move them by hand
+- The pages are now named **SCM …**: SCM Home, SCM Scripts, SCM Market, SCM Setup and SCM Settings, and
+  the tab of a host's edit form starts with **SCM:**. The tab of the Scripts list in the bottom panel is SCM Scripts too.
+  SCM is short for SSH Config Manager. Before, the tabs were named SSH Home, SSH Manager Setup,
+  SSH Manager Settings and "SSH: name". The commands keep their names: they are still found under
+  **SSH Manager:** in the Command Palette
+- Home page and quick picker: a **Run Script…** button on every host. On the home page the small
+  buttons of a host can now be reached with Tab, and Shift+Enter opens its scripts
+- The Market starts with one band in the dark blue of its picture: the picture first, then the title
+  and what the page is for. The band is there at every width of the page and looks the same in a
+  dark and a light theme. On a narrow page **My Scripts** stands under the band
+- Notes and warnings on every page (settings, setup, home page, Scripts page, Market and the
+  connection test) are tinted in their color over the whole box, in place of the stripe on their
+  left edge, as a colored host on the home page is. In a high-contrast theme the border of the box
+  has that color. A long address in a note folds inside its box
+- Light high-contrast theme: a piece of code inside a text, such as `~/.ssh` in the note about keys,
+  was white on a light background and could not be read. It has the color of the text now
+
+**Fixed**
+
+- In a window connected to a server (Remote-SSH, WSL, a container, a tunnel) the extension now uses
+  the same config file and sync setup as in every other window of this computer. Before, such a
+  window could fall back to `~/.ssh/config`, also in the middle of a session
+- The three settings that belong to the computer have new names: `sshManager.local.configFile`,
+  `sshManager.local.syncMode` and `sshManager.local.syncFile`. Your values are copied by themselves;
+  the old settings are left where they are and are not read after that
+- They are one set for all profiles now (the old ones were kept per profile). The first profile you
+  open after the update gives its values to the new names. A profile that had other values, or
+  none, is not moved by itself: its windows go on with what they had and ask, **Keep Using It**
+  (for every profile from then on) or **Use What the Settings Say**. Until you answer, such a
+  window moves, merges and syncs nothing by itself
+- VS Code does not always pass a setting that one window writes on to a window that starts in the
+  same moment. Such a window does not take "not set" for an answer: it uses what the other window
+  wrote, moves, merges and syncs nothing by itself meanwhile, and has VS Code read the settings
+  again after a few seconds. If you took one of the three lines out of `settings.json` by hand
+  while VS Code was closed, the next window therefore keeps the value and asks, **Keep Using It**
+  or **Use What the Settings Say**. A line you take out while a window that is not connected to a
+  server is open counts there at once. In such a window a line you change instead of taking it
+  out (to another value, to `"off"`, to nothing) counts at once too, also when VS Code was closed
+- **Settings Sync, when the extension is installed only in a profile of your own:** install it in
+  the default profile too, or add the three new names to `settingsSync.ignoredSettings`, before you
+  open the updated extension. Otherwise VS Code uploads the paths to your other computers
+- If you chose the config file or set up sync from a connected window, that choice was stored on
+  the server. It is not used from there any more: a window connected to that server tells you once
+  and offers **Use Them on This Computer** (VS Code 1.97 or newer). Setting up **Include the shared
+  file** again leaves the shared file as it is
+- **Copy both ways** no longer copies over the shared file when another config file was chosen
+  while sync is on: the two files are compared afresh, and you are asked when they differ. After
+  the update this can be one question, if your config and the shared file differ at that moment.
+  What the shared file held is saved as a backup whenever it is written over
+- The backups that sync saves follow **How many backups to keep**. Two of them kept 30 whatever the
+  setting said
+- **Turn Off Sync** saves the settings first. When they cannot be saved, nothing on disk is changed
+  and sync stays on; before, "Sync is off" was shown all the same, and a second try could put every
+  host into `~/.ssh/config` twice
+- Going back to 0.8.3: that version reads the old settings, which still hold what they held on the
+  day of the update, and Settings Sync would upload the new ones, which it does not know. Check the
+  old settings and pause Settings Sync first
+- Changing these settings from a connected window now saves them on this computer. A file picked on
+  the server is refused, with a message
+- A connected window that suddenly does not find these settings keeps the config file it was using
+  and asks. Until you answer, it moves, merges and syncs nothing by itself, and deletes no old backup
+- While one of these questions, or the one about scripts in another place, has no answer, the status
+  bar shows **SCM: needs an answer**: a click there (or **SSH Manager: Show Open Questions**) shows
+  it again after VS Code took the message off the screen. The sign goes when the question is
+  answered, in this window or another one, or when there is nothing left to ask
+- Setting up sync saves its settings in one step, before the link or the Include line is made, and
+  takes them back when that fails
+
+**Not tried yet**
+
+- Scripts and the Market were built and tested with macOS and Linux as the computer you work on, and
+  with servers that run a Unix shell. Windows servers (PowerShell over ssh) and Windows as the
+  computer you work on have their own code and tests, but have not been run for real
+
 ## 0.8.3
 
 For a config file in OneDrive, iCloud Drive, Dropbox or another synced folder:

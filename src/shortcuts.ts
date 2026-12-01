@@ -21,6 +21,7 @@ export const SHORTCUTS: Shortcut[] = [
   { command: 'sshManager.connect', label: 'Connect to the selected host', mac: 'enter', key: 'enter', where: 'panel', on: 'host', group: 'Connect' },
   { command: 'sshManager.connectNewWindow', label: 'Open in a new window (Remote-SSH)', mac: 'cmd+enter', key: 'ctrl+enter', where: 'panel', on: 'host', group: 'Connect' },
   { command: 'sshManager.connectTerminal', label: 'Connect in a terminal', mac: 'alt+enter', key: 'alt+enter', where: 'panel', on: 'host', group: 'Connect' },
+  { command: 'sshManager.runScript', label: 'Run a script on the selected host', mac: 'shift+enter', key: 'shift+enter', where: 'panel', on: 'host', group: 'Connect' },
   { command: 'sshManager.copySsh', label: 'Copy the ssh command', mac: 'cmd+c', key: 'ctrl+c', where: 'panel', on: 'host', group: 'Connect' },
 
   { command: 'sshManager.addHost', label: 'New host', mac: 'cmd+n', key: 'ctrl+n', where: 'panel', group: 'Organize' },

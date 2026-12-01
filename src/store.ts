@@ -3,20 +3,13 @@ import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { Backup, backupDir, listBackups, writeBackup } from './backups';
+import { DEFAULT_CONFIG, LocalSettings, collapseHome, expandHome } from './localSettings';
 import { ReadProblem, explainReadError, problemReport, readText } from './readFile';
 import { Doc, finalize, parse } from './sshConfig';
 import { hasInclude } from './sync';
 
-export function expandHome(p: string): string {
-  return p === '~' || p.startsWith('~/') ? path.join(os.homedir(), p.slice(1)) : p;
-}
-
-export function collapseHome(p: string): string {
-  const home = os.homedir();
-  return p === home || p.startsWith(home + path.sep) ? '~' + p.slice(home.length) : p;
-}
-
-export const DEFAULT_CONFIG = path.join(os.homedir(), '.ssh', 'config');
+// they live with the settings of the config file now; everything else still finds them here
+export { DEFAULT_CONFIG, collapseHome, expandHome };
 
 /** Owns the config file on disk: loads it, watches it, backs it up, and is the only thing that writes it. */
 export class Store implements vscode.Disposable {
@@ -40,14 +33,30 @@ export class Store implements vscode.Disposable {
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private retries = 0;
 
-  /** `legacyBackupDir`: where versions before 0.6 kept backups; still listed for restore. */
-  constructor(private readonly legacyBackupDir: string, private readonly log: (line: string) => void = () => undefined) {
+  /** which config file, and how it is shared: the settings of this computer (localSettings.ts) */
+  readonly settings: LocalSettings;
+  private readonly ownSettings: boolean;
+  private readonly settingsSub: vscode.Disposable;
+
+  /**
+   * `legacyBackupDir`: where versions before 0.6 kept backups; still listed for restore.
+   * `settings`: the extension hands in the one it made. Without it the store reads the settings by itself,
+   * remembers nothing between sessions and takes a change at once (tests).
+   */
+  constructor(private readonly legacyBackupDir: string, private readonly log: (line: string) => void = () => undefined, settings?: LocalSettings) {
+    this.settings = settings ?? new LocalSettings({ log, quiet: 0 });
+    this.ownSettings = !settings;
+    // another config file was chosen (or sync moved it): show that one
+    this.settingsSub = this.settings.onDidChange(e => {
+      if (e.before.configFile !== e.after.configFile) {
+        this.reload();
+      }
+    });
     this.reload();
   }
 
   get configPath(): string {
-    const raw = vscode.workspace.getConfiguration('sshManager').get<string>('configFile') || '~/.ssh/config';
-    return path.resolve(expandHome(raw.trim()));
+    return this.settings.values.configFile;
   }
 
   get isDefaultPath(): boolean {
@@ -186,6 +195,10 @@ export class Store implements vscode.Disposable {
   }
 
   private get keep(): number {
+    if (this.settings.values.held) {
+      // the window is not sure of its settings (localSettings.ts): nothing is deleted on a guess, old backups included
+      return Number.MAX_SAFE_INTEGER;
+    }
     const n = vscode.workspace.getConfiguration('sshManager').get<number>('backup.keep') ?? 30;
     return Math.min(500, Math.max(1, Math.floor(n)));
   }
@@ -198,12 +211,21 @@ export class Store implements vscode.Disposable {
   /** Saves the current file as a backup now. Returns the file, or undefined when nothing changed since the last one. */
   backupNow(): string | undefined {
     this.reload();
-    return writeBackup(this.backupDir, this.lastText, this.keep);
+    return this.saveBackup(this.lastText);
+  }
+
+  /**
+   * Saves a text as a backup: next to the config file, or in `dir`. As many backups are kept as the setting says, and
+   * none is thrown away while the window is not sure of its settings. Returns the file, or undefined when the newest
+   * backup holds the same text already.
+   */
+  saveBackup(text: string, dir = this.backupDir): string | undefined {
+    return writeBackup(dir, text, this.keep);
   }
 
   private backup(text: string): void {
     try {
-      writeBackup(this.backupDir, text, this.keep);
+      this.saveBackup(text);
     } catch {
       // a failed backup must not block the edit
     }
@@ -274,6 +296,10 @@ export class Store implements vscode.Disposable {
 
   dispose(): void {
     clearTimeout(this.retryTimer);
+    this.settingsSub.dispose();
+    if (this.ownSettings) {
+      this.settings.dispose();
+    }
     this.unwatch();
     this.changed.dispose();
     this.autoFormatted.dispose();

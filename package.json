@@ -63,6 +63,13 @@
           "title": "SSH Config Manager",
           "icon": "media/icon.svg"
         }
+      ],
+      "panel": [
+        {
+          "id": "sshManagerPanel",
+          "title": "SCM Scripts",
+          "icon": "media/icon.svg"
+        }
       ]
     },
     "views": {
@@ -78,22 +85,78 @@
           "name": "Hosts",
           "initialSize": 5
         }
+      ],
+      "sshManagerPanel": [
+        {
+          "id": "sshManager.scripts",
+          "name": "Scripts",
+          "icon": "media/icon.svg",
+          "contextualTitle": "Scripts",
+          "initialSize": 2
+        }
       ]
     },
     "viewsWelcome": [
       {
         "view": "sshManager.hosts",
         "contents": "No hosts found in your SSH config.\n[Add Host](command:sshManager.addHost)\n[Open Config File](command:sshManager.openConfig)"
+      },
+      {
+        "view": "sshManager.scripts",
+        "contents": "No scripts yet.\nSave the commands you run on your servers, or pick ready-made ones from the Market.\n[New Script](command:sshManager.newScript)\n[Browse the Market](command:sshManager.market)",
+        "when": "!sshManager.scriptsProblem"
       }
     ],
     "configuration": {
       "title": "SSH Config Manager",
       "properties": {
+        "sshManager.local.configFile": {
+          "type": "string",
+          "default": "~/.ssh/config",
+          "scope": "application",
+          "ignoreSync": true,
+          "description": "Path of the SSH config file to manage, on this computer. It counts in every window, also one connected to a server. Every other setting lives inside that file as a '#@ssh-manager' comment."
+        },
+        "sshManager.local.syncMode": {
+          "type": "string",
+          "enum": [
+            "off",
+            "copy",
+            "link",
+            "include"
+          ],
+          "default": "off",
+          "scope": "application",
+          "ignoreSync": true,
+          "enumDescriptions": [
+            "Not syncing.",
+            "Copy both ways between the config and the shared file.",
+            "The config is a link to the shared file.",
+            "~/.ssh/config includes the shared file."
+          ],
+          "markdownDescription": "How this computer shares its SSH config with your other computers. Set it up with **SSH Manager: Set Up Sync Between Computers…** rather than by hand."
+        },
+        "sshManager.local.syncFile": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "ignoreSync": true,
+          "description": "The shared config file in a synced folder (Dropbox, iCloud Drive, OneDrive, …), on this computer. SSH keys are never synced."
+        },
+        "sshManager.local.readAgain": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "ignoreSync": true,
+          "deprecationMessage": "Not a setting: leave it out. SSH Config Manager takes this name out of the settings, where it never is, when a window has to have VS Code read this computer's settings again."
+        },
         "sshManager.configFile": {
           "type": "string",
           "default": "~/.ssh/config",
-          "scope": "machine",
-          "description": "Path of the SSH config file to manage. Every other setting lives inside that file as a '#@ssh-manager' comment."
+          "scope": "window",
+          "ignoreSync": true,
+          "description": "The older name of the config file setting.",
+          "markdownDeprecationMessage": "Now `sshManager.local.configFile`. A value here is only used once, as the starting value of the new setting. After that it is not read: change the new setting instead."
         },
         "sshManager.backup.keep": {
           "type": "number",
@@ -111,20 +174,24 @@
             "include"
           ],
           "default": "off",
-          "scope": "machine",
+          "scope": "window",
+          "ignoreSync": true,
           "enumDescriptions": [
             "Not syncing.",
             "Copy both ways between the config and the shared file.",
             "The config is a link to the shared file.",
             "~/.ssh/config includes the shared file."
           ],
-          "markdownDescription": "How this computer shares its SSH config with your other computers. Set it up with **SSH Manager: Set Up Sync Between Computers…** rather than by hand."
+          "description": "The older name of the sync mode setting.",
+          "markdownDeprecationMessage": "Now `sshManager.local.syncMode`. A value here is only used once, as the starting value of the new setting. After that it is not read: change the new setting instead."
         },
         "sshManager.sync.file": {
           "type": "string",
           "default": "",
-          "scope": "machine",
-          "description": "The shared config file in a synced folder (Dropbox, iCloud Drive, OneDrive, …). SSH keys are never synced."
+          "scope": "window",
+          "ignoreSync": true,
+          "description": "The older name of the shared file setting.",
+          "markdownDeprecationMessage": "Now `sshManager.local.syncFile`. A value here is only used once, as the starting value of the new setting. After that it is not read: change the new setting instead."
         },
         "sshManager.health.check": {
           "type": "string",
@@ -168,7 +235,7 @@
             "Only when you run \"SSH Manager: Home\""
           ],
           "default": "emptyWindow",
-          "description": "When the SSH Home page (all your hosts, one click to connect) opens by itself as the editor starts."
+          "description": "When the SCM Home page (all your hosts, one click to connect) opens by itself as the editor starts."
         },
         "sshManager.startPage.click": {
           "type": "string",
@@ -185,12 +252,12 @@
             "Connect in a terminal"
           ],
           "default": "panel",
-          "description": "What a click (or Enter) on a host does on the SSH Home page."
+          "description": "What a click (or Enter) on a host does on the SCM Home page."
         },
         "sshManager.startPage.banner": {
           "type": "boolean",
           "default": true,
-          "description": "Show the picture and totals at the top of the SSH Home page."
+          "description": "Show the picture and totals at the top of the SCM Home page."
         },
         "sshManager.startPage.density": {
           "type": "string",
@@ -199,7 +266,7 @@
             "compact"
           ],
           "default": "comfortable",
-          "description": "Size of the hosts on the SSH Home page. Compact fits more on the screen."
+          "description": "Size of the hosts on the SCM Home page. Compact fits more on the screen."
         },
         "sshManager.startPage.recent": {
           "type": "integer",
@@ -210,7 +277,139 @@
             12
           ],
           "default": 8,
-          "markdownDescription": "How many of the hosts you connected to last are shown first on the SSH Home page. `0` hides them."
+          "markdownDescription": "How many of the hosts you connected to last are shown first on the SCM Home page. `0` hides them."
+        },
+        "sshManager.scripts.location": {
+          "type": "string",
+          "enum": [
+            "terminal",
+            "panel",
+            "sidebar"
+          ],
+          "enumDescriptions": [
+            "Next to the terminal, inside the Terminal tab. The terminal's own buttons for a new terminal and for splitting then show only while the pointer or the cursor is in the terminal; the Terminal menu and the keyboard shortcuts always work",
+            "Its own tab in the bottom panel",
+            "In the SSH side bar, with the Hosts list"
+          ],
+          "default": "terminal",
+          "scope": "application",
+          "ignoreSync": true,
+          "markdownDescription": "Where the Scripts list sits. Changing this moves the list, the same as **SSH Manager: Move Scripts Panel…**; use that command when the list is not where this says. While nothing is set here, the list is put next to the terminal by itself, once: the first time you open the list, connect to a host in a terminal, or run a script. In an editor that cannot move it for you, the list stays in its own tab whatever is shown here: drag the SCM Scripts tab where you want it."
+        },
+        "sshManager.scripts.run": {
+          "type": "string",
+          "enum": [
+            "script",
+            "stay",
+            "close"
+          ],
+          "enumDescriptions": [
+            "Each script decides",
+            "Always run it and stay connected",
+            "Always run it, show the result and end the session"
+          ],
+          "default": "script",
+          "description": "What happens after a script ran on a server."
+        },
+        "sshManager.scripts.click": {
+          "type": "string",
+          "enum": [
+            "paste",
+            "run",
+            "edit",
+            "none"
+          ],
+          "enumDescriptions": [
+            "Type it into the terminal without pressing Enter. A script that cannot be typed as one plain line (several lines, it needs root, or it holds characters the server's shell would read differently) is packed into one line you cannot read: its text is shown to you first, unless asking before typing is switched off (and not for your own scripts when asking first is set to never)",
+            "Run it on the host of the active terminal, or on a host you pick",
+            "Open it on the Scripts page",
+            "Only select it"
+          ],
+          "default": "paste",
+          "scope": "application",
+          "description": "What a click on a script in the Scripts list does."
+        },
+        "sshManager.scripts.askBeforeTyping": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "Whether you are asked before a script is typed into the terminal: when the terminal was not opened to a host from here or its session has ended, and when the script is packed into one line you cannot read (not for your own scripts when asking first is set to never). Typing never presses Enter: at a shell prompt nothing runs until you press it yourself. When off, the script is typed at once, also into a terminal whose session has ended, which is a shell on your own computer. Running a script is not changed by this."
+        },
+        "sshManager.scripts.confirm": {
+          "type": "string",
+          "enum": [
+            "changes",
+            "always",
+            "never"
+          ],
+          "enumDescriptions": [
+            "The first time a script runs on a host after the editor started, unless it is a script of your own that only reads. Every time for installing or removing an app",
+            "Every time",
+            "Not for your own scripts. A ready-made command from the Market is still shown the first time it runs on a host, and installing or removing an app every time"
+          ],
+          "default": "changes",
+          "scope": "application",
+          "description": "When the command is shown and you are asked before it runs. Typing a script into the terminal is not running it: whether you are asked before that is the setting \"Ask Before Typing\". Whatever you choose here, a destructive script and anything run straight from a catalog you added yourself are shown every time, and a copy you saved from such a catalog is shown the first time it runs on a host."
+        },
+        "sshManager.scripts.rowButton": {
+          "type": "string",
+          "enum": [
+            "scripts",
+            "both",
+            "market",
+            "none"
+          ],
+          "enumDescriptions": [
+            "The bolt: a menu for the host's scripts",
+            "The bolt and Install an App…",
+            "Install an App…",
+            "Neither. Both stay in the right-click menu"
+          ],
+          "default": "scripts",
+          "description": "Which buttons a host shows in the Hosts panel, next to its star."
+        },
+        "sshManager.scripts.recent": {
+          "type": "integer",
+          "enum": [
+            0,
+            3,
+            5,
+            10
+          ],
+          "default": 3,
+          "markdownDescription": "How many of the scripts you ran last a host shows first: under it in the Hosts panel (**Show Scripts Here**) and in its **Run Script…** list. `0` hides them."
+        },
+        "sshManager.scripts.detectSystem": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "ask",
+            "off"
+          ],
+          "enumDescriptions": [
+            "Look it up when you open a host's script list, run a script or install an app: one login in the background that only reads",
+            "Only when you run \"SSH Manager: Detect System\"",
+            "Never log in for it. You can still choose the system yourself with \"Set System…\""
+          ],
+          "default": "auto",
+          "scope": "application",
+          "markdownDescription": "How the extension learns what a server runs (Ubuntu, Alpine, macOS, …), so a script or an app uses the commands for that system. Nothing is looked up when the editor starts, and never for all hosts at once."
+        },
+        "sshManager.market.updates": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "markdownDescription": "Download updates of the Market catalog from the extension's own GitHub repository: one small file, fetched when you open the Market or a host's Install an App… list, at most once a day. When off, the Market shows the catalog that came with the extension."
+        },
+        "sshManager.market.catalogs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "application",
+          "ignoreSync": true,
+          "markdownDescription": "Catalogs of your own to show in the Market next to the built-in one: full paths of catalog files, or `https://` addresses. Their entries are marked as not checked, and their commands are always shown to you before they run."
         }
       }
     },
@@ -236,6 +435,12 @@
         "command": "sshManager.connectTerminal",
         "key": "alt+enter",
         "mac": "alt+enter",
+        "when": "focusedView == sshManager.hosts && sshManager.selection == host"
+      },
+      {
+        "command": "sshManager.runScript",
+        "key": "shift+enter",
+        "mac": "shift+enter",
         "when": "focusedView == sshManager.hosts && sshManager.selection == host"
       },
       {
@@ -339,6 +544,11 @@
       {
         "command": "sshManager.showLog",
         "title": "Show Log",
+        "category": "SSH Manager"
+      },
+      {
+        "command": "sshManager.openQuestions",
+        "title": "Show Open Questions",
         "category": "SSH Manager"
       },
       {
@@ -604,6 +814,172 @@
         "command": "sshManager.setHealthCheck",
         "title": "Set Status Check…",
         "category": "SSH Manager"
+      },
+      {
+        "command": "sshManager.runScript",
+        "title": "Run Script…",
+        "category": "SSH Manager",
+        "icon": "$(zap)"
+      },
+      {
+        "command": "sshManager.hostMarket",
+        "title": "Install an App…",
+        "category": "SSH Manager",
+        "icon": "$(extensions)"
+      },
+      {
+        "command": "sshManager.hostScriptsShow",
+        "title": "Show Scripts Here",
+        "category": "SSH Manager"
+      },
+      {
+        "command": "sshManager.hostScriptsHide",
+        "title": "Hide Scripts",
+        "category": "SSH Manager"
+      },
+      {
+        "command": "sshManager.hostCommands",
+        "title": "Ready-Made Commands…",
+        "category": "SSH Manager"
+      },
+      {
+        "command": "sshManager.hostBrowseMarket",
+        "title": "Browse the Market",
+        "category": "SSH Manager"
+      },
+      {
+        "command": "sshManager.hostScriptRun",
+        "title": "Run",
+        "category": "SSH Manager",
+        "icon": "$(play)"
+      },
+      {
+        "command": "sshManager.hostScriptCopy",
+        "title": "Copy Command",
+        "category": "SSH Manager",
+        "icon": "$(copy)"
+      },
+      {
+        "command": "sshManager.hostScriptEdit",
+        "title": "Edit Script",
+        "category": "SSH Manager",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "sshManager.detectSystem",
+        "title": "Detect System",
+        "category": "SSH Manager",
+        "icon": "$(search)"
+      },
+      {
+        "command": "sshManager.setSystem",
+        "title": "Set System…",
+        "category": "SSH Manager"
+      },
+      {
+        "command": "sshManager.scriptsPage",
+        "title": "Open Scripts Page",
+        "category": "SSH Manager",
+        "icon": "$(zap)"
+      },
+      {
+        "command": "sshManager.newScript",
+        "title": "New Script…",
+        "category": "SSH Manager",
+        "icon": "$(add)"
+      },
+      {
+        "command": "sshManager.market",
+        "title": "Market",
+        "category": "SSH Manager",
+        "icon": "$(extensions)"
+      },
+      {
+        "command": "sshManager.scriptsPanel",
+        "title": "Show Scripts Panel",
+        "category": "SSH Manager",
+        "icon": "$(layout-panel)"
+      },
+      {
+        "command": "sshManager.scriptsLocation",
+        "title": "Move Scripts Panel…",
+        "category": "SSH Manager",
+        "icon": "$(layout-panel-left)"
+      },
+      {
+        "command": "sshManager.importScripts",
+        "title": "Import Scripts…",
+        "category": "SSH Manager"
+      },
+      {
+        "command": "sshManager.exportScripts",
+        "title": "Export Scripts…",
+        "category": "SSH Manager"
+      },
+      {
+        "command": "sshManager.updateCatalog",
+        "title": "Check for Market Updates",
+        "category": "SSH Manager",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "sshManager.scriptsSettings",
+        "title": "Scripts Settings",
+        "category": "SSH Manager",
+        "icon": "$(gear)"
+      },
+      {
+        "command": "sshManager.scriptRun",
+        "title": "Run",
+        "category": "SSH Manager",
+        "icon": "$(play)"
+      },
+      {
+        "command": "sshManager.scriptRunOn",
+        "title": "Run on Host…",
+        "category": "SSH Manager",
+        "icon": "$(server)"
+      },
+      {
+        "command": "sshManager.scriptPaste",
+        "title": "Type into Terminal",
+        "category": "SSH Manager",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "sshManager.scriptCopy",
+        "title": "Copy Script",
+        "category": "SSH Manager",
+        "icon": "$(copy)"
+      },
+      {
+        "command": "sshManager.scriptEdit",
+        "title": "Edit Script",
+        "category": "SSH Manager",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "sshManager.scriptDuplicate",
+        "title": "Duplicate Script",
+        "category": "SSH Manager"
+      },
+      {
+        "command": "sshManager.scriptFavorite",
+        "title": "Toggle Favorite",
+        "category": "SSH Manager",
+        "icon": "$(star)"
+      },
+      {
+        "command": "sshManager.scriptDelete",
+        "title": "Delete Script",
+        "category": "SSH Manager"
+      }
+    ],
+    "submenus": [
+      {
+        "id": "sshManager.hostScripts",
+        "label": "Scripts",
+        "icon": "$(zap)"
       }
     ],
     "menus": {
@@ -670,6 +1046,66 @@
         },
         {
           "command": "sshManager.compareBackup",
+          "when": "false"
+        },
+        {
+          "command": "sshManager.scriptRun",
+          "when": "false"
+        },
+        {
+          "command": "sshManager.scriptRunOn",
+          "when": "false"
+        },
+        {
+          "command": "sshManager.scriptPaste",
+          "when": "false"
+        },
+        {
+          "command": "sshManager.scriptCopy",
+          "when": "false"
+        },
+        {
+          "command": "sshManager.scriptEdit",
+          "when": "false"
+        },
+        {
+          "command": "sshManager.scriptDuplicate",
+          "when": "false"
+        },
+        {
+          "command": "sshManager.scriptFavorite",
+          "when": "false"
+        },
+        {
+          "command": "sshManager.scriptDelete",
+          "when": "false"
+        },
+        {
+          "command": "sshManager.hostScriptsShow",
+          "when": "false"
+        },
+        {
+          "command": "sshManager.hostScriptsHide",
+          "when": "false"
+        },
+        {
+          "command": "sshManager.hostCommands",
+          "when": "false"
+        },
+        {
+          "command": "sshManager.hostBrowseMarket",
+          "when": "false"
+        },
+        {
+          "command": "sshManager.hostScriptRun",
+          "when": "false"
+        },
+        {
+          "command": "sshManager.hostScriptCopy",
+          "when": "false"
+        },
+        {
+          "command": "sshManager.hostScriptEdit",
           "when": "false"
         }
       ],
@@ -763,23 +1199,208 @@
           "command": "sshManager.checkHealth",
           "when": "view == sshManager.hosts",
           "group": "2_data@5"
+        },
+        {
+          "command": "sshManager.scriptsPage",
+          "when": "view == sshManager.hosts",
+          "group": "1_tools@1"
+        },
+        {
+          "command": "sshManager.market",
+          "when": "view == sshManager.hosts",
+          "group": "1_tools@2"
+        },
+        {
+          "command": "sshManager.scriptsPanel",
+          "when": "view == sshManager.hosts",
+          "group": "1_tools@3"
+        },
+        {
+          "command": "sshManager.newScript",
+          "when": "view == sshManager.scripts",
+          "group": "navigation@0"
+        },
+        {
+          "command": "sshManager.market",
+          "when": "view == sshManager.scripts",
+          "group": "navigation@1"
+        },
+        {
+          "command": "sshManager.scriptsLocation",
+          "when": "view == sshManager.scripts",
+          "group": "navigation@2"
+        },
+        {
+          "command": "sshManager.scriptsPage",
+          "when": "view == sshManager.scripts",
+          "group": "1_scripts@1"
+        },
+        {
+          "command": "sshManager.importScripts",
+          "when": "view == sshManager.scripts",
+          "group": "1_scripts@2"
+        },
+        {
+          "command": "sshManager.exportScripts",
+          "when": "view == sshManager.scripts",
+          "group": "1_scripts@3"
+        },
+        {
+          "command": "sshManager.updateCatalog",
+          "when": "view == sshManager.scripts",
+          "group": "2_market@1"
+        },
+        {
+          "command": "sshManager.scriptsSettings",
+          "when": "view == sshManager.scripts",
+          "group": "3_settings@1"
         }
       ],
       "view/item/context": [
         {
+          "submenu": "sshManager.hostScripts",
+          "when": "view == sshManager.hosts && viewItem =~ /^host/ && config.sshManager.scripts.rowButton != market && config.sshManager.scripts.rowButton != none",
+          "group": "inline@1"
+        },
+        {
+          "command": "sshManager.hostMarket",
+          "when": "view == sshManager.hosts && viewItem =~ /^host/ && config.sshManager.scripts.rowButton =~ /^(market|both)$/",
+          "group": "inline@2"
+        },
+        {
           "command": "sshManager.connectTerminal",
           "when": "view == sshManager.hosts && viewItem =~ /^host/",
-          "group": "inline@1"
+          "group": "inline@3"
         },
         {
           "command": "sshManager.connectNewWindow",
           "when": "view == sshManager.hosts && viewItem =~ /^host/",
-          "group": "inline@2"
+          "group": "inline@4"
         },
         {
           "command": "sshManager.editHost",
-          "when": "view == sshManager.hosts && viewItem =~ /^(host|pattern)$/",
+          "when": "view == sshManager.hosts && viewItem =~ /^(host(Open)?|pattern)$/",
+          "group": "inline@5"
+        },
+        {
+          "command": "sshManager.hostScriptsShow",
+          "when": "view == sshManager.hosts && viewItem =~ /^host(Readonly)?$/",
+          "group": "1_scripts@1"
+        },
+        {
+          "command": "sshManager.hostScriptsHide",
+          "when": "view == sshManager.hosts && viewItem =~ /^host(Readonly)?Open$/",
+          "group": "1_scripts@1"
+        },
+        {
+          "command": "sshManager.hostMarket",
+          "when": "view == sshManager.hosts && viewItem =~ /^host/",
+          "group": "1_scripts@2"
+        },
+        {
+          "command": "sshManager.hostCommands",
+          "when": "view == sshManager.hosts && viewItem =~ /^host/",
+          "group": "1_scripts@3"
+        },
+        {
+          "command": "sshManager.detectSystem",
+          "when": "view == sshManager.hosts && viewItem =~ /^host/",
+          "group": "1_scripts@4"
+        },
+        {
+          "command": "sshManager.setSystem",
+          "when": "view == sshManager.hosts && viewItem =~ /^host/",
+          "group": "1_scripts@5"
+        },
+        {
+          "command": "sshManager.hostScriptRun",
+          "when": "view == sshManager.hosts && viewItem =~ /^row(Script|Command)$/",
+          "group": "inline@1"
+        },
+        {
+          "command": "sshManager.hostScriptEdit",
+          "when": "view == sshManager.hosts && viewItem == rowScript",
+          "group": "inline@2"
+        },
+        {
+          "command": "sshManager.hostScriptRun",
+          "when": "view == sshManager.hosts && viewItem =~ /^row(Script|Command)$/",
+          "group": "1_run@1"
+        },
+        {
+          "command": "sshManager.hostScriptCopy",
+          "when": "view == sshManager.hosts && viewItem =~ /^row(Script|Command)$/",
+          "group": "1_run@2"
+        },
+        {
+          "command": "sshManager.hostScriptEdit",
+          "when": "view == sshManager.hosts && viewItem == rowScript",
+          "group": "2_edit@1"
+        },
+        {
+          "command": "sshManager.scriptRun",
+          "when": "view == sshManager.scripts && viewItem =~ /^script(Fav)?$/",
+          "group": "inline@1"
+        },
+        {
+          "command": "sshManager.scriptPaste",
+          "when": "view == sshManager.scripts && viewItem =~ /^script(Fav)?$/",
+          "group": "inline@2"
+        },
+        {
+          "command": "sshManager.scriptEdit",
+          "when": "view == sshManager.scripts && viewItem =~ /^script(Fav)?$/",
           "group": "inline@3"
+        },
+        {
+          "command": "sshManager.scriptRun",
+          "when": "view == sshManager.scripts && viewItem =~ /^script(Fav)?$/",
+          "group": "1_run@1"
+        },
+        {
+          "command": "sshManager.scriptRunOn",
+          "when": "view == sshManager.scripts && viewItem =~ /^script(Fav)?$/",
+          "group": "1_run@2"
+        },
+        {
+          "command": "sshManager.scriptPaste",
+          "when": "view == sshManager.scripts && viewItem =~ /^script(Fav)?$/",
+          "group": "1_run@3"
+        },
+        {
+          "command": "sshManager.scriptCopy",
+          "when": "view == sshManager.scripts && viewItem =~ /^script(Fav)?$/",
+          "group": "1_run@4"
+        },
+        {
+          "command": "sshManager.scriptEdit",
+          "when": "view == sshManager.scripts && viewItem =~ /^script(Fav)?$/",
+          "group": "2_edit@1"
+        },
+        {
+          "command": "sshManager.scriptDuplicate",
+          "when": "view == sshManager.scripts && viewItem =~ /^script(Fav)?$/",
+          "group": "2_edit@2"
+        },
+        {
+          "command": "sshManager.scriptFavorite",
+          "when": "view == sshManager.scripts && viewItem =~ /^script(Fav)?$/",
+          "group": "3_look@1"
+        },
+        {
+          "command": "sshManager.scriptDelete",
+          "when": "view == sshManager.scripts && viewItem =~ /^script(Fav)?$/",
+          "group": "9_delete@1"
+        },
+        {
+          "command": "sshManager.newScript",
+          "when": "view == sshManager.scripts && viewItem == scriptFolder",
+          "group": "inline@1"
+        },
+        {
+          "command": "sshManager.newScript",
+          "when": "view == sshManager.scripts && viewItem == scriptFolder",
+          "group": "1_add@1"
         },
         {
           "command": "sshManager.connectTerminal",
@@ -798,52 +1419,52 @@
         },
         {
           "command": "sshManager.editHost",
-          "when": "view == sshManager.hosts && viewItem =~ /^(host|pattern)$/",
+          "when": "view == sshManager.hosts && viewItem =~ /^(host(Open)?|pattern)$/",
           "group": "2_edit@1"
         },
         {
           "command": "sshManager.duplicateHost",
-          "when": "view == sshManager.hosts && viewItem =~ /^(host|pattern)$/",
+          "when": "view == sshManager.hosts && viewItem =~ /^(host(Open)?|pattern)$/",
           "group": "2_edit@2"
         },
         {
           "command": "sshManager.moveHost",
-          "when": "view == sshManager.hosts && viewItem =~ /^(host|pattern)$/",
+          "when": "view == sshManager.hosts && viewItem =~ /^(host(Open)?|pattern)$/",
           "group": "2_edit@3"
         },
         {
           "command": "sshManager.toggleFavorite",
-          "when": "view == sshManager.hosts && viewItem == host",
+          "when": "view == sshManager.hosts && viewItem =~ /^host(Open)?$/",
           "group": "3_look@1"
         },
         {
           "command": "sshManager.toggleFavorite",
-          "when": "view == sshManager.hosts && viewItem == host",
+          "when": "view == sshManager.hosts && viewItem =~ /^host(Open)?$/",
           "group": "inline@0"
         },
         {
           "command": "sshManager.toggleEnabled",
-          "when": "view == sshManager.hosts && viewItem =~ /^(host|pattern|group|section)$/",
+          "when": "view == sshManager.hosts && viewItem =~ /^(host(Open)?|pattern|group|section)$/",
           "group": "3_look@0"
         },
         {
           "command": "sshManager.setProvider",
-          "when": "view == sshManager.hosts && viewItem == host",
+          "when": "view == sshManager.hosts && viewItem =~ /^host(Open)?$/",
           "group": "3_look@1"
         },
         {
           "command": "sshManager.setIcon",
-          "when": "view == sshManager.hosts && viewItem =~ /^(host|pattern|group|section)$/",
+          "when": "view == sshManager.hosts && viewItem =~ /^(host(Open)?|pattern|group|section)$/",
           "group": "3_look@2"
         },
         {
           "command": "sshManager.setColor",
-          "when": "view == sshManager.hosts && viewItem =~ /^(host|pattern|group|section)$/",
+          "when": "view == sshManager.hosts && viewItem =~ /^(host(Open)?|pattern|group|section)$/",
           "group": "3_look@3"
         },
         {
           "command": "sshManager.setFolder",
-          "when": "view == sshManager.hosts && viewItem == host",
+          "when": "view == sshManager.hosts && viewItem =~ /^host(Open)?$/",
           "group": "1_connect@4"
         },
         {
@@ -858,7 +1479,7 @@
         },
         {
           "command": "sshManager.setHealthCheck",
-          "when": "view == sshManager.hosts && viewItem == host",
+          "when": "view == sshManager.hosts && viewItem =~ /^host(Open)?$/",
           "group": "1_connect@7"
         },
         {
@@ -883,7 +1504,7 @@
         },
         {
           "command": "sshManager.deleteHost",
-          "when": "view == sshManager.hosts && viewItem =~ /^(host|pattern)$/",
+          "when": "view == sshManager.hosts && viewItem =~ /^(host(Open)?|pattern)$/",
           "group": "9_delete@1"
         },
         {
@@ -913,18 +1534,52 @@
         },
         {
           "command": "sshManager.moveUp",
-          "when": "view == sshManager.hosts && viewItem =~ /^(host|pattern|group|section)$/",
+          "when": "view == sshManager.hosts && viewItem =~ /^(host(Open)?|pattern|group|section)$/",
           "group": "2_move@1"
         },
         {
           "command": "sshManager.moveDown",
-          "when": "view == sshManager.hosts && viewItem =~ /^(host|pattern|group|section)$/",
+          "when": "view == sshManager.hosts && viewItem =~ /^(host(Open)?|pattern|group|section)$/",
           "group": "2_move@2"
         },
         {
           "command": "sshManager.deleteGroup",
           "when": "view == sshManager.hosts && viewItem =~ /^(group|section)$/",
           "group": "9_delete@1"
+        }
+      ],
+      "sshManager.hostScripts": [
+        {
+          "command": "sshManager.hostScriptsShow",
+          "when": "viewItem =~ /^host(Readonly)?$/",
+          "group": "1_here@1"
+        },
+        {
+          "command": "sshManager.hostScriptsHide",
+          "when": "viewItem =~ /^host(Readonly)?Open$/",
+          "group": "1_here@1"
+        },
+        {
+          "command": "sshManager.hostMarket",
+          "group": "1_here@2"
+        },
+        {
+          "command": "sshManager.hostCommands",
+          "group": "1_here@3"
+        },
+        {
+          "command": "sshManager.hostBrowseMarket",
+          "group": "2_market@1"
+        },
+        {
+          "command": "sshManager.newScript",
+          "group": "2_market@2"
+        }
+      ],
+      "terminal/context": [
+        {
+          "command": "sshManager.runScript",
+          "group": "1_scripts@1"
         }
       ]
     },
@@ -6148,7 +6803,7 @@
   "scripts": {
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
-    "test": "npm run compile && node test/parser.test.js && node test/features.test.js && node test/workspace.test.js && node test/doctor.test.js && node test/health.test.js && node test/start.test.js && node test/readfile.test.js",
+    "test": "npm run compile && node test/parser.test.js && node test/features.test.js && node test/workspace.test.js && node test/doctor.test.js && node test/health.test.js && node test/start.test.js && node test/readfile.test.js && node test/osprobe.test.js && node test/catalog.test.js && node test/scripts.test.js && node test/hostrows.test.js && node test/windowhost.test.js && node test/localsettings.test.js",
     "vscode:prepublish": "npm run compile",
     "version": "node scripts/changelog.js stamp && git add CHANGELOG.md",
     "package": "vsce package",

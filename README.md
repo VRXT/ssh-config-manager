@@ -41,6 +41,9 @@ OpenSSH ignores, so `ssh`, Remote-SSH and every other tool keep working exactly 
 - **SSH key help**: see which hosts need a key that is not on this computer, and set one up in one step
 - **Server status**: a small green or red dot on every host's icon shows whether the server is up right now
 - **Test Connection**: when a host will not connect, a checklist shows which step fails and how to fix it
+- **Scripts and a Market**: save the commands you run on your servers and run them on a host with one
+  click, or pick from 65 apps to install and over 100 ready-made commands, each in the form the server's
+  system needs
 - **Keyboard shortcuts** for almost everything, shown in the menus
 - **A setup wizard** on first run and a **settings page** you can open any time
 
@@ -55,7 +58,7 @@ is optional, and you can run it again whenever you like: **⋯ → Setup Wizard*
 ![The setup wizard: numbered steps on the left, one topic per screen](images/wizard.png)
 
 Your existing `~/.ssh/config` is listed right away. Nothing is converted, and nothing is written until
-you change something. Prefer VS Code's own checklist? The same steps are on the **Get Started** page
+you change something. Prefer VS Code's own checklist? The main steps are on the **Get Started** page
 (**SSH Manager: Open the Get Started Guide**).
 
 ## Folders
@@ -95,18 +98,20 @@ Only that host's lines are rewritten; every other line of the file is kept byte 
 
 ![Host editor form](images/edit-host.png)
 
-## SSH Home: your hosts when the editor opens
+## SCM Home: your hosts when the editor opens
 
 A home page with every host one click away. It opens by itself when you start the editor in a window
 with no folder and no file open, which is the moment you are about to go somewhere.
 
-![SSH Home: favorites and recent hosts first, then every folder, with a status dot on each host](images/home.png)
+![SCM Home: favorites and recent hosts first, then every folder, with a status dot on each host](images/home.png)
 
 - **Favorites** and the hosts you **connected to last** come first, then every folder with its subfolders
 - Each host shows its address, provider, tags and its **up / down dot**
 - The **search box has the focus**: type a name, address, tag, folder or provider and press **Enter**
 - **One click connects.** The other ways (terminal, this window, new window) show when you point at a
-  host, next to a **star** to make it a favorite and a **pencil** to edit it
+  host, next to a **bolt** for its [scripts](#scripts-and-the-market), a **star** to make it a favorite
+  and a **pencil** to edit it
+- What the server runs (Ubuntu 24.04, Alpine 3.20, …) is shown on the host once it is known
 - Click **up** or **down** in the banner to see only those hosts; click a folder's name to fold it away
   (the page remembers which ones)
 
@@ -115,6 +120,7 @@ with no folder and no file open, which is the moment you are about to go somewhe
 | Type anywhere | Search |
 | `Enter` | After a search: connect to the first result. On a host: connect to it |
 | `Ctrl+Enter` / `Cmd+Enter` | Connect in a terminal instead |
+| `Shift+Enter` | The host's scripts, apps and ready-made commands |
 | Arrow keys | Move between hosts |
 | `/` | Back to the search box |
 | `Esc` | Clear the search and the up / down filter |
@@ -124,6 +130,10 @@ what a click does, a compact size with one line per host, the banner on or off, 
 hosts to show. It never opens by itself in a window that is already connected to a server.
 
 Open it any time with **SSH Manager: Home** in the Command Palette, or **⋯ → Home** in the Hosts panel.
+
+SCM is short for SSH Config Manager. Every page of the extension has it in the name of its tab: SCM
+Home, SCM Scripts, SCM Market, SCM Setup and SCM Settings, and **SCM: name** for the form that edits
+a host. The commands that open them are still found under **SSH Manager:** in the Command Palette.
 
 ## Connect your way
 
@@ -270,6 +280,298 @@ It contains host names and file paths, never keys or passwords.
 The test uses your own `ssh` program, makes one connection attempt, never asks for or stores a
 password, and changes nothing unless you press a fix button.
 
+## Scripts and the Market
+
+**Scripts** are the commands you keep typing on your servers, saved once: restart the web server, see
+what fills the disk, deploy the app. Pick a host, pick a script, and a terminal opens to that host and
+runs it. The **Market** is a catalog that comes with the extension: 65 apps to install (Docker, nginx,
+PostgreSQL, Node.js, Tailscale, …) and over 100 ready-made commands (disk, services, logs, Docker,
+Git, certificates, …), each with the right commands for the system the server runs.
+
+**Run a script on a host**: press the **bolt** on a host's row in the Hosts panel. A menu opens right
+there:
+
+- **Show Scripts Here** lists the host's scripts as rows under it: your **favorite** scripts that fit
+  its system, the ones you **ran last**, then **All Scripts** by folder. A click on a script runs it on
+  that host. Each script has buttons to run and to edit it, and **Copy Command** in its right-click
+  menu. **Hide Scripts**, or collapsing the host, puts the rows away again
+- **Install an App…** and **Ready-Made Commands…** open the Market for that host, with only what fits
+  its system
+- **Browse the Market** and **New Script…**
+
+**Show Scripts Here**, **Install an App…** and **Ready-Made Commands…** are also in the host's
+right-click menu.
+
+**SSH Manager: Run Script…** in the Command Palette, or `Shift+Enter` on a selected host, offers the
+same as a list at the top of the window. There each row also has buttons to edit the script, to type
+it into the terminal without running it, and to copy it. Select several hosts first and the script
+runs on each of them, in a terminal of its own: above five hosts you are asked first, an answer you
+give is used for all of them, and Esc at any question calls the whole run off. The same list is on
+every host of the home page and in the quick picker.
+
+### Your scripts
+
+**SSH Manager: Open Scripts Page** opens a page to write and organize them: name, folder, tags, the
+command (one line or a whole script, with `#!/bin/bash` or `#!/usr/bin/env python3` on top if you
+want another interpreter), and:
+
+- **Different text per system**: one text for Debian / Ubuntu (apt), another for Fedora / RHEL (dnf),
+  Alpine, macOS, Windows, … The script then runs the one that fits the host, and does not run on a
+  system it has no text for
+- **Needs root**: the whole script runs in one root shell through `sudo` (or `doas`). If `sudo` asks
+  for a password, it asks you, in the terminal, as always. The extension never sees it
+- **Questions**: write `{{name}}` or `{{name:default}}` in the command and you are asked for the value
+  when it runs; your last answer is offered the next time. `{{sudo}}`, `{{ssh_port}}` and
+  `{{login_user}}` are filled in for you. An answer under a name that holds `password`, `secret` or
+  `token`, or that ends with `key` (`api_key`; not `pubkey` or `key_name`), is typed as dots, never
+  remembered, and shown as dots in the dialog. Nothing is filled in for it, not its default either,
+  so only what you typed yourself is ever hidden. Leave the box empty to use the default: the box
+  says so, and the default is then shown in the open (but see
+  [below](#what-runs-and-when-you-are-asked) before you use one)
+- **Read-only, changes the system, or destructive**: decides when you are asked first (see below)
+
+| After a script ran | |
+|---|---|
+| **Stay connected** | You are left logged in, in a normal shell on the server |
+| **Run and close** | The result stays on screen with its exit code until you press Enter, then the session ends |
+
+Each script says which one it wants; **Settings → Scripts & Market** can decide it for all of them.
+
+Your scripts live in one file, `ssh-config-scripts.json`, next to your SSH config (next to the shared
+file when sync copies it), so with [sync](#sync-between-computers) set up they are on your other
+computers too. **Export Scripts…** and **Import Scripts…** move them by hand; both work with files on
+this computer, also in a window that is connected to a remote.
+
+- A change made in another window or on another computer is picked up by itself: the file is looked at
+  again whenever a list of scripts opens and before a script runs
+- A file that cannot be read (a sync app that is still downloading it, for example) is said so above
+  the Scripts list, never written over, and read again as soon as it can be
+- When the file's place changes (sync was set up, or another config file was chosen), the scripts of
+  the old place come along. When the new place has scripts of its own, you are asked first; on
+  **Merge Them** the two files are merged. You are also asked when the window did not see the place
+  change (the setting was changed while it was closed, or by another window): **Bring Them Over** or
+  **Leave Them There**. An answer goes for every window, and when another window or your sync app
+  brought the scripts over while the question was open, there is nothing left to ask. If it cannot
+  be done at that moment, you are told where your scripts still are, and it is tried again by itself
+
+### The Scripts list, beside your terminal
+
+A list of your scripts that stays in view while you work. The line above it names the host of the
+terminal you are in ("Runs in: store-web-1 · Ubuntu 24.04 · apt"), and a click on a script types it
+into that terminal without pressing Enter, so you can read it first. A script that cannot be typed as
+one plain line (it has several lines, needs root, or holds characters the server's shell would read
+differently) is packed into one line that cannot be read; its text is shown to you in a dialog first,
+unless you chose never to be asked about your own scripts. With no terminal open, the click offers to
+run the script on a host instead; it never runs it by itself. A terminal whose session has ended (you
+typed `exit`, or the connection was lost) is a shell on your own computer again, so nothing is typed
+into it without asking, and the same goes for a terminal that was not opened to a host from here.
+
+In a Remote-SSH window the shells you open in the window are shells on the host the window is
+connected to: the list names that host and types into them at once, with the commands for its system.
+A terminal that runs something else (a task, a debug session, a program an extension draws) is still
+asked about, and so is a terminal you opened on your own computer in that window. The host has to be
+in your SSH config, and the window has to tell where it is connected: it does once a folder or a file
+of the server is open in it. A window with neither is asked about as before, also when you opened it
+from here. A window that was opened to an address and not to a name from your config is taken for the
+host that points at that address; running a script from it asks you for the host first.
+
+Typing never presses Enter: at a shell prompt nothing runs until you press it yourself. So every
+question that stands before the typing has a **Don't Ask Again** button. It types the script and
+switches the questions off: from then on a click puts the script into the active terminal at once,
+whatever the script is and whatever the terminal is connected to, also a terminal whose session has
+ended. If a program that reads every key is open in that terminal (an editor, a pager, a yes/no
+question), the typed characters are its commands: look at the terminal before you click.
+**Settings → Scripts & Market → Ask before typing** (or `sshManager.scripts.askBeforeTyping`)
+switches them back on. A script with `{{questions}}` still asks for its answers, and running a
+script is not changed by this: that follows **Show the command and ask first**.
+
+Each row has buttons to run it in a new
+terminal, type it, or edit it. Put the list where you like, with **Move Scripts Panel…** or in the
+settings:
+
+| Where | |
+|---|---|
+| **Next to the terminal** (default) | Inside the Terminal tab, beside the terminal |
+| **In a tab of its own** | A tab named SCM Scripts in the bottom panel, next to Terminal |
+| **In the SSH side bar** | Together with the Hosts list |
+
+The list gets next to the terminal by itself, once: the first time you open the list, connect to a
+host in a terminal, or run a script. Nothing is opened or moved while the editor starts. A message
+says that it happened, with a **Move It…** button for another place. If you chose a place before, the
+list stays there.
+
+Next to the terminal, the editor draws the terminal as one of two parts of that tab, each under a
+small header of its own. The terminal's own buttons, **+** (new terminal), split and Kill, are in its
+"Terminal" header there, and they show only while the pointer or the cursor is in the terminal. The
+**Terminal** menu and the keyboard shortcuts always work, and so does a right-click in the terminal.
+If you want those buttons in view all the time, move the list to a tab of its own or to the side bar.
+
+Moving the list uses a command of VS Code itself that is not part of its public interface. Other
+editors built on VS Code (Cursor, VSCodium, Windsurf, …) and older versions of VS Code may not have it,
+or may not have a place next to the terminal. There the list stays in a tab of its own in the bottom
+panel, which works everywhere, and nothing is moved by itself. When you choose a place, such an editor
+says once that it cannot move the list: drag the SCM Scripts tab to where you want it.
+
+### It knows what the server runs
+
+`apt install`, `dnf install` or `apk add`? To choose the right text, the extension looks up what a
+server runs: the system and its version, its package manager, and its shell.
+
+- **When**: only when it is needed, which is when you open a host's script list, run a script or
+  install an app, and the system is not known yet. Never when the editor starts, and never for all
+  your hosts at once
+- **How**: one login in the background with your own `ssh` program and your config, running one short
+  command that only reads (`/etc/os-release`, `uname`, which package managers are there)
+- **Never a password**: the login does not ask for anything, not in a window and not on a terminal. A
+  host that needs a password, or whose key is not known yet, is simply left alone, and how host keys
+  are trusted is never changed. It is looked at again after you have connected to it in a terminal
+  from here, or set up a key for it
+- **Where it is kept**: with the host in your config file, as `os=ubuntu:24.04:apt:x64:systemd:bash`.
+  You see it in the host's tooltip, on its tile on the home page and above the Scripts list. For a
+  host from an `Include` file, or when the config file cannot be written, it is kept on this computer
+  instead
+- **When the host moves**: if you point a host at another server (its address, user, port or jump host
+  changes), the system that was looked up before is not used for it any more. It is looked up again,
+  or, when you limited or switched off the lookup, you are told and can use **Detect System** or
+  **Set System…**. A system you set by hand stays as it is
+
+Right-click a host → **Detect System** looks it up now, and **Set System…** lets you choose it yourself
+(for a host that asks for a password, for example). A script with texts for several systems still
+works while the system is not known: it then finds the package manager on the server as it runs.
+**Settings → Scripts & Market** can limit the lookup to **Detect System**, or switch it off.
+
+### The Market
+
+**SSH Manager: Market** opens the catalog: **Apps** and **Commands**, a search box, and a **For**
+selector that aims it at one of your hosts (or at a system by name). An app shows every way to install
+it on that system (the system's own package, the vendor's repository, a container, …) with the exact
+commands, and buttons to **Install on…**, **Check if Installed**, **Uninstall…**, **Copy**, or **Add
+to My Scripts** to keep an editable copy. **Check if Installed** only looks and changes nothing on the
+server: its dialog shows the one command it asks with (`git --version`, say), and the answer appears
+in a terminal.
+
+Every built-in app has a picture. 39 of the 65 built-in apps show a logo: 35 come from the free
+[Simple Icons](https://simpleicons.org) set (for Prometheus node_exporter it is the logo of the
+Prometheus project), and 4 are the project's own logo, taken from a repository of the project or of
+its maker under the open licence there. The other 26 show an outline icon that says what the tool
+does: the tool has no logo of its own, or its logo was left out because the rules of its owner ask
+for permission, no licence is named for the file, the rules could not be read, or the logo cannot be
+read at this size. Every ready-made command has an icon of its own. The pictures are part of the
+extension and nothing is downloaded for them. A catalog of your own cannot bring pictures: a command
+in it may name one of the built-in icons with `"icon"` (the built-in catalog shows the names; the
+three that look like a seal of approval are kept for the built-in catalog). An app in it never shows
+a logo, whatever its `id` is: it gets an outline icon when its `id` is one the extension has an icon
+for, and otherwise shows the first letter of its name.
+
+**How the catalog is updated.** It ships with the extension, so the Market works offline. To get new
+apps and fixes between releases, the extension downloads one file,
+[`catalog/catalog.json`](https://github.com/VRXT/ssh-config-manager/blob/main/catalog/catalog.json),
+from its own GitHub repository: when you open the Market or a host's list of apps (**Install an
+App…**), at most once a day, and only if the file changed. Showing a host's scripts (**Show Scripts
+Here**, or its **Run Script…** list) never fetches a catalog, and running a script never asks the
+repository. The file is checked before
+it is used and replaces the built-in catalog only while it is newer. Nothing about you or your servers is sent. **Settings →
+Scripts & Market → Catalog updates** (or `sshManager.market.updates`) turns it off; the Market then
+keeps the catalog you have.
+
+**Uninstall…** runs the system's own removal. On Debian and Ubuntu that is `apt-get remove
+--auto-remove`, which also takes away packages that were only there for that app; apt lists them and
+asks before it does.
+
+**A catalog of your own.** Add a file or an `https://` address under **Settings → Scripts & Market →
+Catalogs of your own** (or `sshManager.market.catalogs`), for example the tools and commands your team
+uses. A catalog is one JSON file:
+
+```json
+{
+  "schema": 1,
+  "version": 1,
+  "name": "Team tools",
+  "categories": [{ "id": "team", "title": "Team" }],
+  "packs": [{ "id": "team", "title": "Team" }],
+  "apps": [
+    {
+      "id": "htop",
+      "name": "htop",
+      "description": "See what is using the processor and the memory.",
+      "category": "team",
+      "check": "htop --version",
+      "pkg": { "apt": "htop", "dnf": "htop", "apk": "htop", "brew": "htop" }
+    }
+  ],
+  "commands": [
+    {
+      "id": "app-log",
+      "pack": "team",
+      "title": "Last lines of the app log",
+      "description": "Shows the end of the log of one service.",
+      "os": ["linux"],
+      "requires": ["systemd"],
+      "cmd": "journalctl -u {{service}} -n {{lines}} --no-pager",
+      "placeholders": [
+        { "name": "service", "label": "Service", "default": "store-app", "pattern": "^[A-Za-z0-9_.@-]+$" },
+        { "name": "lines", "label": "How many lines", "default": "100", "pattern": "^[1-9][0-9]{0,4}$" }
+      ],
+      "needsRoot": false,
+      "danger": "safe",
+      "interactive": false
+    }
+  ]
+}
+```
+
+An app names its package per package manager in `pkg`; a command has one `cmd`, or `variants` with a
+text per system, and every `{{question}}` needs a `pattern` its answer must match. The built-in
+[catalog](https://github.com/VRXT/ssh-config-manager/blob/main/catalog/catalog.json) has an example of
+everything else. A file that does not pass the check is not used, and the settings page says why. Two
+rules that are easy to trip over:
+
+- A `pattern` must be quick to check, whatever is typed. Start it with `^`, give a long part a limit
+  such as `{1,64}`, and do not repeat a group that itself holds a repeat or a choice: `^(a+)+$` is
+  refused. A group whose rounds start or end with a character of their own is fine: `^\d+(\.\d+)*$`
+- A `{{question}}` whose answer is typed as dots (see the names above) cannot have a `default`
+- Names, titles and descriptions are plain text: an icon mark like `$(name)` is not allowed in them
+
+A catalog file is a path on this computer (the file dialog browses this computer, also in a window
+that is connected to a remote). A catalog at an address is read when you open the Market, one of its
+lists (**Install an App…**, **Ready-Made Commands…**) or this part of the settings, not when you show
+a host's scripts (**Show Scripts Here**, or its **Run Script…** list).
+
+### What runs, and when you are asked
+
+- **You see the command first.** Before a script runs, a dialog shows the host, its system and the
+  exact text. For a text too long for the dialog, **Show Full Script** opens all of it in the editor
+  and asks again there; nothing runs until you choose, and the tab closes when you have. By default
+  that is the first time a script
+  runs on a host after the editor started, unless it is a script of your own that only reads; every
+  time for installing or removing an app; and every time for a destructive script. **Settings →
+  Scripts & Market** can make it every time, or never for your own scripts. "Never" leaves the
+  Market as it is: a ready-made command is still shown the first time it runs on a host, an install or
+  removal every time
+- **Warnings in plain words** on Market entries that download and run a script, add a software
+  source, change the firewall or could lock you out of SSH
+- **Catalogs you added are marked "not checked"**, their entries can never take the place of built-in
+  ones, and their commands are shown to you before every run, whatever the setting. A copy you saved
+  with **Add to My Scripts** is shown before it is added, and again the first time it runs on a host,
+  also when it is marked as read-only
+- **Answers are part of the command.** What you answer to a `{{question}}` is put into the text that
+  is sent, and that text can be seen in the list of running programs, on the server and on this
+  computer, for as long as the session lasts. So do not use a question for a password you would not
+  type on a command line: let the program on the server ask for it in the terminal instead
+- **No password is ever collected, stored or passed on.** And nothing is run on a server when the
+  editor starts or on a timer: only when you open a host's list, run something, or press Detect System
+- A script runs through your own `ssh` program in a terminal you can see, on your computer, also from
+  a window that is connected to a remote
+- **A folder you open cannot change this.** When you are asked first (before a run, and before typing), what a click on a script does,
+  the lookup of a server's system, catalog updates and the catalogs of your own are read from your own
+  user settings only. The settings of a workspace or of a remote machine do not count for them
+
+**Not tried yet.** Everything above was built and tested with macOS and Linux as the computer you work
+on, and with servers that run a Unix shell. A **Windows server** (commands go to PowerShell over ssh)
+and **Windows as the computer you work on** have code and tests of their own, but nobody has run them
+for real yet. If something is off there, the log (**SSH Manager: Show Log**) and an issue on GitHub
+help.
+
 ## Settings
 
 Every option on one page: **⋯ → Settings** in the Hosts panel, or **SSH Manager: Open Settings**.
@@ -281,15 +583,73 @@ file to your other computers. A few belong to the computer and live in VS Code's
 
 | Setting | Default | |
 |---|---|---|
-| `sshManager.configFile` | `~/.ssh/config` | The SSH config file to manage |
+| `sshManager.local.configFile` | `~/.ssh/config` | The SSH config file to manage |
 | `sshManager.backup.keep` | `30` | How many backups to keep |
-| `sshManager.sync.mode` | `off` | `off`, `copy`, `link` or `include` (set it with the sync setup, not by hand) |
-| `sshManager.sync.file` | | The shared file in your synced folder |
+| `sshManager.local.syncMode` | `off` | `off`, `copy`, `link` or `include` (set it with the sync setup, not by hand) |
+| `sshManager.local.syncFile` | | The shared file in your synced folder |
 | `sshManager.startPage.open` | `emptyWindow` | When the home page opens by itself: `emptyWindow`, `always` or `never` |
 | `sshManager.startPage.click` | `panel` | What a click on the home page does: `panel` (same as the Hosts panel), `newWindow`, `window` or `terminal` |
 | `sshManager.startPage.density` | `comfortable` | `comfortable` or `compact` (one line per host) |
 | `sshManager.startPage.banner` | `true` | The picture and totals at the top of the home page |
 | `sshManager.startPage.recent` | `8` | How many recent hosts the home page shows: `0`, `4`, `8` or `12` |
+| `sshManager.scripts.location` | `terminal` | Where the Scripts list sits: `terminal` (next to the terminal), `panel` (a tab of its own) or `sidebar` |
+| `sshManager.scripts.run` | `script` | After a script ran: `script` (each script decides), `stay` (always stay connected) or `close` (always show the result and end) |
+| `sshManager.scripts.click` | `paste` | A click on a script in the Scripts list: `paste` (type it into the terminal), `run`, `edit` or `none` |
+| `sshManager.scripts.askBeforeTyping` | `true` | Ask before a script is typed into a terminal that was not opened to a host from here or whose session has ended, or typed packed into one line. Typing never presses Enter. `false`: typed at once, also into such a terminal |
+| `sshManager.scripts.confirm` | `changes` | When the command is shown and you are asked before it runs: `changes`, `always` or `never` |
+| `sshManager.scripts.rowButton` | `scripts` | Buttons on a host in the Hosts panel: `scripts` (the bolt and its menu), `both` (also Install an App…), `market` or `none` |
+| `sshManager.scripts.recent` | `3` | How many recently run scripts a host shows first, under it and in its Run Script… list: `0`, `3`, `5` or `10` |
+| `sshManager.scripts.detectSystem` | `auto` | Looking up what a server runs: `auto` (when needed), `ask` (only from Detect System) or `off` |
+| `sshManager.market.updates` | `true` | Download updates of the Market catalog from the extension's GitHub repository |
+| `sshManager.market.catalogs` | `[]` | Catalogs of your own: file paths or `https://` addresses |
+
+`scripts.click`, `scripts.askBeforeTyping`, `scripts.confirm`, `scripts.detectSystem`, `market.updates`
+and `market.catalogs` only count in your user settings: a workspace cannot set them. `scripts.location` and `market.catalogs` are
+left out of Settings Sync, because they belong to this computer.
+
+`sshManager.local.configFile`, `sshManager.local.syncMode` and `sshManager.local.syncFile` belong to this
+computer. They count in every window, also one connected to a server (Remote-SSH, WSL, a container, a
+tunnel), cannot be set by a workspace or a remote machine, and are left out of Settings Sync.
+
+- They are one set for all profiles. To try the extension with another config file, start VS Code
+  with a user-data folder of its own (`code --user-data-dir <folder>`); a second profile would change
+  the file for your other windows too
+- The older names `sshManager.configFile`, `sshManager.sync.mode` and `sshManager.sync.file` were kept
+  per profile. The first profile you open after the update gives its values to the new names. A
+  profile that had other values (or none, which is `~/.ssh/config` without sync) is not moved by
+  itself: its windows go on with what they had and ask you, **Keep Using It** (for every profile
+  from then on) or **Use What the Settings Say**. Until you answer, such a window moves, merges and
+  syncs nothing by itself. After that the old names are not read in that profile any more; a change
+  to them does nothing
+- If you had set the old names from a window connected to a server, 0.8.3 stored them on that
+  server. They are not used from there any more. A window connected to that server tells you once
+  and offers **Use Them on This Computer**. (VS Code 1.97 or newer; an older VS Code cannot tell the
+  server's values from this computer's, so there a connected window uses what it finds and leaves
+  the copy to a window that is not connected)
+- With Settings Sync on and the extension installed only in a profile of your own, install it in the
+  default profile too, or add the three names to `settingsSync.ignoredSettings`, before you open the
+  updated extension. Otherwise VS Code does not know that they are to be left out, and the paths
+  travel to your other computers
+- Going back to 0.8.3: that version reads the old names, which still hold what they held on the day
+  of the update, and it does not know the new names, so Settings Sync would upload them. Check the
+  old settings, and pause Settings Sync or remove the three new lines first
+- A window connected to a server that suddenly does not find these settings keeps the config file it
+  was using and asks you what to do. Until you answer, it moves, merges and syncs nothing by itself.
+  **Use What the Settings Say** goes for every window of this computer; scripts are not brought to
+  the other place without a question after that. A window that starts after one of the three lines
+  was taken out of `settings.json` while VS Code was closed does the same, connected or not: it
+  cannot tell that from a setting VS Code has not passed on to it. (It first has VS Code read the
+  settings again, by taking the name `sshManager.local.readAgain` out of them. That name never has
+  a value, so nothing changes in the file)
+- These questions, and the one about scripts in another place, are messages that VS Code takes off
+  the screen after a few seconds; they are under the bell then. While one has no answer, the status
+  bar shows **SCM: needs an answer**. A click on it, or **SSH Manager: Show Open Questions**, shows
+  the question again. The sign goes when the question is answered or there is nothing left to ask
+
+**Copy both ways** remembers what the config file and the shared file both held after the last sync,
+for that pair of files. When another config file is chosen while sync is on, the two files are
+compared afresh: if they differ you are asked which one to keep, and nothing is copied before.
+Whenever the shared file is written over, what it held is saved as a backup first.
 
 ## Keyboard shortcuts
 
@@ -302,6 +662,7 @@ Click the Hosts list once, then:
 | `Enter` | `↩` | Connect to the selected host |
 | `Ctrl+Enter` | `⌘↩` | Open in a new window (Remote-SSH) |
 | `Alt+Enter` | `⌥↩` | Connect in a terminal |
+| `Shift+Enter` | `⇧↩` | Run a script on the selected host |
 | `Ctrl+C` | `⌘C` | Copy the ssh command |
 | `Ctrl+N` | `⌘N` | New host |
 | `Ctrl+Shift+N` | `⌘⇧N` | New folder |
@@ -343,7 +704,13 @@ Host HOST-db01
 | `#@ssh-manager k=v …` | Settings: `sort` (`file`/`name`), `click` (`none`/`terminal`/`window`/`newWindow`/`edit`), `favorites` (`on`/`off`), `autoicon` (`on`/`off`), `remote-picker` (`on`/`off`), `remote-subfolders` (`dashes`/`arrow`/`off`), `remote-favorites` (`on`/`off`) |
 | `#@group NAME [icon= color=]` | Starts a folder; runs until the next folder. Quote names with spaces. |
 | `#@section NAME [icon= color=]` | Starts a subfolder inside the current folder |
-| `#@host k=v …` | Must sit directly above a `Host` line: `icon`, `color`, `tags`, `note`, `fav`, `provider`, `folder` (the remote folder) |
+| `#@host k=v …` | Must sit directly above a `Host` line: `icon`, `color`, `tags`, `note`, `fav`, `provider`, `folder` (the remote folder), `os` and `ospin` (see below) |
+
+`os=` is what the server runs, written by **Detect System** (or by the first script you run there):
+`os=<system>:<version>:<package manager>`, optionally followed by `:<processor>:<service manager>:<shell>`,
+for example `os=ubuntu:24.04:apt:x64:systemd:bash` or `os=alpine:3.20:apk`. `ospin=1` marks a value you
+chose yourself with **Set System…**; it is then never replaced by a lookup without asking. Remove both
+to have the system looked up again.
 
 ### Disabled hosts and folders
 
@@ -404,6 +771,12 @@ Issues and pull requests are welcome at
 
 [MIT](LICENSE) © Mushari Alshqar
 
-The host icons with a status dot are drawn from the shapes of
-[Codicons](https://github.com/microsoft/vscode-codicons) © Microsoft Corporation, licensed
+The host icons with a status dot and the icons of the Market's commands and apps are drawn from the
+shapes of [Codicons](https://github.com/microsoft/vscode-codicons) © Microsoft Corporation, licensed
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+The app logos in the Market come from [Simple Icons](https://simpleicons.org) (CC0 1.0), and four of
+them (btop, CrowdSec, jq, zoxide) from repositories of the projects or of their makers, under the
+Apache 2.0, MIT and CC BY 3.0 licences. All files are unchanged. They are trademarks of their owners and are used only to
+identify the software an entry installs. The full list, with the source and the licence of every
+file, is in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

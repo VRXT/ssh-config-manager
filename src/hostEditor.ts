@@ -15,7 +15,7 @@ export function openHostEditor(store: Store, hostId: string | undefined, contain
     return;
   }
   const form = template ?? (host ? hostToForm(doc, host) : emptyForm(containerId));
-  const title = host ? `SSH: ${host.alias}` : 'SSH: New Host';
+  const title = host ? `SCM: ${host.alias}` : 'SCM: New Host';
 
   const panel = vscode.window.createWebviewPanel('sshManager.host', title, vscode.ViewColumn.Active, {
     enableScripts: true,

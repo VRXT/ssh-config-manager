@@ -17,6 +17,10 @@ export interface StartActions {
   newWindow(h: Host): unknown;
   edit(h: Host): unknown;
   toggleFavorite(h: Host): unknown;
+  /** opens the host's list of scripts, apps and ready-made commands */
+  scripts(h: Host): unknown;
+  /** what the server runs, when that is known already (`Ubuntu 24.04`); it must not look anything up */
+  system(h: Host): string | undefined;
   /** up / down of a host by its ssh name, undefined when status checks are off */
   status(name: string): Status | undefined;
   recheck(): unknown;
@@ -107,11 +111,11 @@ export class StartPage implements vscode.Disposable {
     // Not kept alive while hidden: a tab in the background costs no memory, and the page comes
     // back in a few milliseconds with its search text (it keeps that in the webview state).
     const panel = vscode.window.createWebviewPanel(
-      'sshManager.start', 'SSH Home', { viewColumn: vscode.ViewColumn.Active, preserveFocus: quiet }, webviewOptions(uri),
+      'sshManager.start', 'SCM Home', { viewColumn: vscode.ViewColumn.Active, preserveFocus: quiet }, webviewOptions(uri),
     );
     this.panel = panel;
     panel.iconPath = vscode.Uri.joinPath(uri, 'media', 'icon.png');
-    panel.webview.html = page(panel.webview, uri, { title: 'SSH Home', scripts: ['components.js', 'start.js'], styles: ['start.css'] });
+    panel.webview.html = page(panel.webview, uri, { title: 'SCM Home', scripts: ['components.js', 'start.js'], styles: ['start.css'] });
     panel.webview.onDidReceiveMessage(msg => void this.handle(msg));
     panel.onDidChangeViewState(() => this.visibility.fire(panel.visible));
     panel.onDidDispose(() => {
@@ -129,7 +133,7 @@ export class StartPage implements vscode.Disposable {
     const now = new Date();
     const collapsed = this.context.globalState.get<unknown>(COLLAPSED_KEY);
     return {
-      model: buildStartModel(store.doc, store.included, recent.map(e => e.name), this.actions.status),
+      model: buildStartModel(store.doc, store.included, recent.map(e => e.name), this.actions.status, this.actions.system),
       // "2 hours ago" under a recent host
       when: Object.fromEntries(recent.filter(e => e.at > 0).map(e => [e.name, ago(new Date(e.at), now)])),
       art: { banner: art('start'), empty: art('start-empty') },
@@ -172,6 +176,13 @@ export class StartPage implements vscode.Disposable {
         const h = this.host(msg.name);
         if (h && !h.readonly) {
           await (msg.type === 'edit' ? this.actions.edit(h) : this.actions.toggleFavorite(h));
+        }
+        return;
+      }
+      case 'scripts': {
+        const h = this.host(msg.name);
+        if (h) {
+          await this.actions.scripts(h);
         }
         return;
       }

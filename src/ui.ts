@@ -2,7 +2,11 @@ import * as vscode from 'vscode';
 
 /** Shared shell of the settings page, the setup wizard and the home page. Their styles and scripts live in media/ui. */
 
-export const ART = ['welcome', 'folders', 'picker', 'backup', 'sync', 'keys', 'shortcuts', 'settings', 'done', 'start'] as const;
+export const ART = [
+  'welcome', 'folders', 'picker', 'backup', 'sync', 'keys', 'shortcuts', 'settings', 'done', 'start',
+  // Scripts and the Market: the two steps of the wizard, the two pages, and the three places of the Scripts list
+  'scripts', 'market', 'scripts-page', 'market-page', 'place-terminal', 'place-panel', 'place-sidebar',
+] as const;
 export type Art = (typeof ART)[number];
 
 function nonce(): string {

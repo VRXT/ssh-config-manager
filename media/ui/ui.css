@@ -12,11 +12,13 @@ p { margin: 0 0 10px; }
 .muted { color: var(--muted); }
 .small { font-size: .9em; }
 code, .mono { font-family: var(--vscode-editor-font-family); font-size: .92em; }
-code { background: var(--vscode-textCodeBlock-background, rgba(128,128,128,.15)); padding: 1px 5px; border-radius: 4px; }
+/* the editor gives code a text color that goes with its own code background (white in the light high-contrast theme); with the
+   background set here, the text has the color of the page's text */
+code { color: var(--vscode-foreground); background: var(--vscode-textCodeBlock-background, rgba(128,128,128,.15)); padding: 1px 5px; border-radius: 4px; }
 a { color: var(--vscode-textLink-foreground); cursor: pointer; text-decoration: none; }
 a:hover { text-decoration: underline; }
 button { font: inherit; cursor: pointer; }
-.btn { border: 1px solid transparent; border-radius: 6px; padding: 5px 14px; background: var(--accent); color: var(--accent-fg); white-space: nowrap; }
+.btn { border: 1px solid var(--vscode-button-border, transparent); border-radius: 6px; padding: 5px 14px; background: var(--accent); color: var(--accent-fg); white-space: nowrap; }
 .btn:hover { background: var(--vscode-button-hoverBackground); }
 .btn.ghost { background: transparent; color: var(--vscode-foreground); border-color: var(--line); }
 .btn.ghost:hover { background: var(--hover); }
@@ -31,10 +33,16 @@ button { font: inherit; cursor: pointer; }
 /* illustration card */
 /* the whole illustration, on a card of its own background color */
 .art { width: 100%; height: 230px; object-fit: contain; border-radius: 12px; display: block; background: #081a40; }
+/* two pictures are drawn on a slightly different blue: the card left and right of them has theirs */
+.art-scripts { background: #071641; }
+.art-market { background: #071742; }
 
 /* a setting: title + description on the left, control on the right */
 .card { border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); margin: 0 0 12px; overflow: hidden; }
-.item { display: flex; align-items: center; gap: 16px; padding: 14px 16px; }
+/* The text keeps a width it can be read at (some fifty letters): a control that does not fit beside that goes under it. */
+.item { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 14px 16px; }
+.item > .grow { flex: 1 1 340px; }
+.item.brief > .grow { flex-basis: auto; }
 .item + .item { border-top: 1px solid var(--line); }
 .item.top { align-items: flex-start; }
 .item .t { font-weight: 600; }
@@ -57,7 +65,8 @@ button { font: inherit; cursor: pointer; }
 
 /* option cards (pick one) */
 .opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
-.opt { text-align: left; border: 1px solid var(--line); border-radius: var(--radius); background: transparent; color: var(--vscode-foreground); padding: 12px 14px; position: relative; }
+/* choices in one row are as tall as the tallest: the text of each starts at the top, not in the middle of its box */
+.opt { display: flex; flex-direction: column; justify-content: flex-start; text-align: left; border: 1px solid var(--line); border-radius: var(--radius); background: transparent; color: var(--vscode-foreground); padding: 12px 14px; position: relative; }
 .opt:hover { background: var(--hover); }
 .opt[aria-pressed="true"] { border-color: var(--vscode-focusBorder); box-shadow: 0 0 0 1px var(--vscode-focusBorder) inset; }
 .opt .t { font-weight: 600; display: block; padding-right: 22px; }
@@ -67,14 +76,41 @@ button { font: inherit; cursor: pointer; }
 .opt[aria-pressed="true"] .tick::after { content: ''; position: absolute; left: 5px; top: 2px; width: 4px; height: 8px; border: solid var(--accent-fg); border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .badge { display: inline-block; font-size: .78em; font-weight: 600; padding: 0 7px; border-radius: 9px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); vertical-align: 1px; margin-left: 6px; }
 
+/* option cards with a picture on top (where the Scripts list sits); in a narrow page the picture goes to the left of the text */
+.opts.pics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.opt.pic { padding: 0; overflow: hidden; }
+.opt.pic img { display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: cover; background: #081a40; }
+.opt.pic .txt { display: block; position: relative; padding: 10px 14px 12px; }
+.opt.pic .tick { top: 10px; }
+/* the picture would cover a line drawn inside the card */
+.opt.pic[aria-pressed="true"] { box-shadow: 0 0 0 1px var(--vscode-focusBorder); }
+@media (max-width: 980px) {
+  .opts.pics { grid-template-columns: 1fr; }
+  .opt.pic { flex-direction: row; align-items: stretch; }
+  .opt.pic img { flex: 0 0 150px; width: 150px; min-height: 100px; aspect-ratio: auto; }
+  .opt.pic .txt { flex: 1 1 auto; min-width: 0; }
+}
+@media (max-width: 420px) { .opt.pic img { flex-basis: 96px; width: 96px; } }
+
 /* status line with a dot */
 .status { display: flex; align-items: baseline; gap: 8px; }
 .dot { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); transform: translateY(-1px); }
 .dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
 
-/* note boxes */
-.note { border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: 6px; padding: 10px 14px; margin: 0 0 12px; background: var(--card); }
-.note.info { border-left-color: var(--vscode-focusBorder); }
+/* Note boxes, and the verdict of the connection test. The whole box has a soft tint of the color of its kind, as a colored
+   host has on the home page (start.css), and no stripe on its side. --tone is that color, one per kind: something to watch
+   (a note is that unless it says otherwise), something to know, a problem, all is well. In a high-contrast theme the tints
+   are too close to tell apart, so the border says the kind there: twice as wide, in the color of the kind at full strength. */
+.note, .verdict.warn { --tone: var(--warn); }
+.note.info { --tone: var(--vscode-focusBorder); }
+.note.bad, .verdict.fail { --tone: var(--bad); }
+.verdict.ok { --tone: var(--ok); }
+.note, .verdict { --edge: color-mix(in srgb, var(--tone, var(--muted)) 50%, transparent); border: 1px solid var(--edge); border-radius: 6px; background: color-mix(in srgb, var(--tone, var(--muted)) 10%, var(--card)); }
+.vscode-high-contrast .note, .vscode-high-contrast-light .note, .vscode-high-contrast .verdict, .vscode-high-contrast-light .verdict { --edge: var(--vscode-contrastBorder, var(--vscode-foreground)); border-color: var(--tone, var(--edge)); border-width: 2px; }
+/* a long address in a note folds inside the box */
+.note { padding: 10px 14px; margin: 0 0 12px; overflow-wrap: anywhere; }
+/* the outline of a quiet button would be lost on the tint: it has the border of its box */
+.note .btn.ghost { border-color: var(--edge); }
 .note b { display: block; margin-bottom: 2px; }
 
 /* key caps */
@@ -117,9 +153,11 @@ input:focus { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px
 .nav .n { flex: 0 0 auto; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--line); display: inline-grid; place-items: center; font-size: .85em; }
 .nav button.done .n { background: var(--ok); border-color: var(--ok); color: #fff; }
 .nav button[aria-current="true"] .n { border-color: currentColor; }
-/* Back / Continue stay in view however long the step is */
+/* Back / Continue stay in view however long the step is. What scrolls under them reaches a little past their sides
+   (the ring of a chosen picture card, the outline of the card the keyboard is on): the shadow covers that too. */
 .foot { display: flex; gap: 10px; align-items: center; margin-top: 24px; padding: 14px 0; border-top: 1px solid var(--line);
-  position: sticky; bottom: 0; background: var(--vscode-editor-background); z-index: 2; }
+  position: sticky; bottom: 0; background: var(--vscode-editor-background); z-index: 2;
+  box-shadow: -3px 0 0 var(--vscode-editor-background), 3px 0 0 var(--vscode-editor-background); }
 .foot .count { color: var(--muted); margin-right: auto; }
 .progress { height: 3px; background: var(--line); border-radius: 2px; margin: 0 0 22px; overflow: hidden; }
 .progress i { display: block; height: 100%; background: var(--accent); transition: width .2s; }
@@ -128,18 +166,20 @@ input:focus { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px
 
 @media (max-width: 720px) {
   .layout { grid-template-columns: 1fr; }
-  .nav { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); display: flex; gap: 4px; overflow-x: auto; padding: 10px 12px; }
+  .nav { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 4px; overflow-x: auto; padding: 10px 12px; }
   .nav .brand, .nav .sub { display: none; }
   .nav button { width: auto; white-space: nowrap; margin: 0; }
   .main { padding: 18px 16px 48px; }
 }
 .opts.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* cards that follow a row of choices do not touch it */
+.opts + .card { margin-top: 12px; }
 @media (max-width: 720px) { .opts.two { grid-template-columns: 1fr; } }
 
 /* connection test: one centered column, a checklist that fills in */
 .main.solo { margin: 0 auto; max-width: 780px; padding-top: 28px; }
-.verdict { display: flex; align-items: baseline; gap: 10px; padding: 12px 16px; margin: 0 0 12px; border: 1px solid var(--line); border-left: 3px solid var(--muted); border-radius: 6px; background: var(--card); font-weight: 600; }
-.verdict.ok { border-left-color: var(--ok); } .verdict.warn { border-left-color: var(--warn); } .verdict.fail { border-left-color: var(--bad); }
+/* the verdict is tinted in the color of its kind, as a note is (see "Note boxes") */
+.verdict { display: flex; align-items: baseline; gap: 10px; padding: 12px 16px; margin: 0 0 12px; font-weight: 600; }
 .check { display: flex; gap: 14px; padding: 14px 16px; align-items: flex-start; }
 .check + .check { border-top: 1px solid var(--line); }
 .check .mark { flex: 0 0 auto; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: .85em; font-weight: 700; color: #fff; background: var(--muted); margin-top: 1px; }
@@ -155,3 +195,60 @@ input:focus { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px
 .check .fixes { margin-top: 10px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .check.run .mark { animation: none; } }
+
+/* ---- forms, chips and small pieces (the Scripts and Market pages) ---- */
+[hidden] { display: none !important; }
+svg.icon { width: 16px; height: 16px; flex: 0 0 auto; fill: currentColor; display: block; }
+select, textarea { font: inherit; border-radius: 5px; }
+select { color: var(--vscode-dropdown-foreground, var(--vscode-input-foreground)); background: var(--vscode-dropdown-background, var(--vscode-input-background));
+  border: 1px solid var(--vscode-dropdown-border, var(--vscode-input-border, var(--line))); padding: 4px 6px; max-width: 100%; min-width: 0; text-overflow: ellipsis; }
+textarea { display: block; width: 100%; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--line)); padding: 8px 10px; resize: vertical; }
+/* a command: the editor's font, no wrapping (a wrapped line would read as two) */
+textarea.code { font-family: var(--vscode-editor-font-family, monospace); font-size: var(--vscode-editor-font-size, 1em); line-height: 1.5; tab-size: 2; white-space: pre; overflow: auto; min-height: 7.6em; }
+select:focus, textarea:focus { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+.field input::placeholder, .search input::placeholder, textarea::placeholder { color: var(--vscode-input-placeholderForeground, var(--muted)); opacity: 1; }
+pre.cmd { margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--vscode-textCodeBlock-background, rgba(128,128,128,.12)); overflow: auto; max-height: 320px;
+  font-family: var(--vscode-editor-font-family, monospace); font-size: var(--vscode-editor-font-size, .92em); line-height: 1.5; tab-size: 2; white-space: pre; }
+pre.cmd:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
+
+/* a labelled field: label above, control below; .fields lays them out two to a row */
+.field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+/* one line, whatever the width: a label that folds would push its box below the one beside it */
+.field > label { font-weight: 600; font-size: .92em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.field > label .h { font-weight: 400; color: var(--muted); margin-left: 6px; }
+.field input[type=text], .field select { width: 100%; }
+.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; padding: 14px 16px; }
+.fields .full { grid-column: 1 / -1; }
+@media (max-width: 640px) { .fields { grid-template-columns: 1fr; } }
+
+/* a search box with a clear button inside it */
+.search { position: relative; display: flex; flex: 1 1 auto; min-width: 0; }
+.search input { flex: 1 1 auto; min-width: 0; width: 100%; padding-right: 28px; }
+.search .x { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); width: 22px; height: 22px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); padding: 0; font-size: .85em; line-height: 1; }
+.search .x:hover { background: var(--hover); color: var(--vscode-foreground); }
+
+/* chips: .pick is a button that is on or off, .tag only says something */
+.picks { display: flex; flex-wrap: wrap; gap: 6px; }
+.pick { display: inline-flex; align-items: center; gap: 6px; padding: 2px 11px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--vscode-foreground); white-space: nowrap; }
+.pick:hover { background: var(--hover); }
+.pick[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+/* In the dark high-contrast theme a button has the color of the page, so the chip or the part of a segmented control that is on
+   would look like the ones that are off: it gets the ring a chosen option has. */
+.vscode-high-contrast:not(.vscode-high-contrast-light) .seg button[aria-pressed="true"],
+.vscode-high-contrast:not(.vscode-high-contrast-light) .pick[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--vscode-contrastActiveBorder, var(--vscode-focusBorder)) inset; }
+.pick .n { font-size: .85em; opacity: .7; }
+.tag { display: inline-block; font-size: .8em; line-height: 1.5; padding: 0 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.tag.warn { color: var(--vscode-foreground); border-color: color-mix(in srgb, var(--warn) 60%, transparent); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.tag.bad { color: var(--vscode-foreground); border-color: color-mix(in srgb, var(--bad) 60%, transparent); background: color-mix(in srgb, var(--bad) 14%, transparent); }
+.link { border: 0; background: none; padding: 0; color: var(--vscode-textLink-foreground); border-radius: 3px; }
+.link:hover { text-decoration: underline; }
+.link:disabled { color: var(--muted); text-decoration: none; cursor: default; }
+.pick:focus-visible, .link:focus-visible, .search .x:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
+.main.wide { max-width: 1040px; }
+
+/* a short message that comes up from the bottom and goes away by itself */
+.toast { position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 12px); opacity: 0; pointer-events: none; z-index: 20; padding: 7px 16px; border-radius: 999px;
+  background: var(--vscode-notifications-background, var(--card)); color: var(--vscode-notifications-foreground, var(--vscode-foreground));
+  border: 1px solid var(--vscode-notifications-border, var(--line)); box-shadow: 0 4px 14px rgba(0,0,0,.28); max-width: 90vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.toast.on { opacity: 1; transform: translate(-50%, 0); }
+@media (prefers-reduced-motion: no-preference) { .toast { transition: opacity .15s, transform .15s; } }

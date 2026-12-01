@@ -1,6 +1,6 @@
 /**
  * The shapes of the host icons, so a status dot can be drawn onto them (VS Code cannot badge a
- * built-in icon). Generated from @vscode/codicons 0.0.46 (c) Microsoft Corporation, licensed CC BY 4.0:
+ * built-in icon). Generated from @vscode/codicons 0.0.46-24 (c) Microsoft Corporation, licensed CC BY 4.0:
  * https://github.com/microsoft/vscode-codicons
  */
 export const ICON_SHAPES: Record<string, { box: number; body: string }> = {

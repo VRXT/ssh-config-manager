@@ -1,10 +1,11 @@
 // The setup wizard: numbered steps on the left, one topic per screen, Back / Continue.
 // Every step can be reached again by clicking it, and the whole wizard can be run again any time.
-/* global el, send, art, btn, card, item, toggle, homeOpenBlock, pickerBlock, backupsBlock, syncBlock, keysBlock, shortcutsBlock, foldersBlock, vscode */
+/* global el, send, art, btn, card, item, note, redraw, homeOpenBlock, pickerBlock, backupsBlock, syncBlock, keysBlock, shortcutsBlock, foldersBlock, placeBlock, rowButtonItem, catalogUpdatesItem, vscode */
 let S;
 const saved = vscode.getState() || {};
 let step = saved.step || 0;
 let seen = saved.seen || 0;
+let drawn = -1; // the step that is on the page
 
 function welcomeBlock(S) {
   const c = S.config;
@@ -35,18 +36,58 @@ function homeStep(S) {
   ];
 }
 
+function scriptsStep(S) {
+  return [
+    el('div', { class: 'where' }, 'Where the Scripts list sits'),
+    placeBlock(S),
+    card(
+      rowButtonItem(S),
+      item('Write your first script', 'On the Scripts page: its text, a folder for it, and whether it needs root.', btn('New Script…', () => send('command', { id: 'sshManager.newScript' })))),
+    el('p', { class: 'muted small' }, 'More choices for scripts (what a click on one does, when you are asked first) are in Settings → Scripts & Market.'),
+  ];
+}
+
+function marketStep(S) {
+  return [
+    card(
+      item('You see the commands first', 'The exact commands are always shown before an app is installed or removed, and the first time a ready-made command runs on a host. That cannot be switched off.'),
+      catalogUpdatesItem(S),
+      item('Have a look', 'It opens next to this wizard. Pick a host there to see what fits its system.', btn('Open the Market', () => send('command', { id: 'sshManager.market' })))),
+    el('p', { class: 'muted small' }, 'You can add catalogs of your own, for example the commands your team uses: Settings → Scripts & Market.'),
+  ];
+}
+
+function shortcutsStep(S) {
+  const run = S.shortcuts.find(s => s.command === 'sshManager.runScript');
+  return [
+    shortcutsBlock(S, true),
+    run && note('New: scripts from the keyboard', el('span', {}, 'Select a host and press', run.caps.map(c => el('kbd', {}, c)), ' to pick one of your scripts and run it there. With several hosts selected it runs on each.'), true),
+  ];
+}
+
+// the place that is chosen, not where the list is seen: an editor that cannot move it leaves it where it was
+const PLACES = {
+  terminal: 'Place of the Scripts list: next to the terminal',
+  panel: 'Place of the Scripts list: a tab of its own in the bottom panel',
+  sidebar: 'Place of the Scripts list: the SSH side bar',
+};
+
 function doneBlock(S) {
   const c = S.config;
+  const C = S.scripts;
   const rows = [
     [c.folders > 0, c.folders > 0 ? c.folders + (c.folders === 1 ? ' folder' : ' folders') + ' and ' + c.subfolders + (c.subfolders === 1 ? ' subfolder' : ' subfolders') : 'No folders yet: add one with the folder button in the panel'],
     [S.s.picker === 'on', S.s.picker === 'on' ? 'The Remote-SSH list is formatted' : 'The Remote-SSH list is left as it is'],
     [S.backups.items.length > 0, S.backups.items.length > 0 ? S.backups.items.length + ' restore point' + (S.backups.items.length === 1 ? '' : 's') + ' saved' : 'Backups start with your first change'],
     [S.sync.mode !== 'off', S.sync.mode !== 'off' ? 'Sync is on: ' + S.sync.file : 'Sync is off: this computer only'],
     [S.keys.missing.length === 0, S.keys.missing.length === 0 ? 'The keys your hosts need are on this computer' : S.keys.missing.length + ' host' + (S.keys.missing.length === 1 ? ' needs a key' : 's need keys') + ' that are not on this computer'],
+    [!C.placePending, C.placePending ? 'The Scripts list goes next to the terminal the first time you open it, connect to a host in a terminal, or run a script' : PLACES[C.location]],
+    [C.market.updates, C.market.updates ? 'The Market catalog keeps itself up to date' : 'The Market shows the catalog that came with the extension'],
   ];
   return [
     card(rows.map(([ok, text]) => el('div', { class: 'item' }, el('div', { class: 'status grow' }, el('span', { class: 'dot ' + (ok ? 'ok' : '') }), el('span', {}, text))))),
-    el('div', { class: 'row wrap' }, btn('Open the Hosts Panel', () => send('finish')), btn('Open Settings', () => send('command', { id: 'sshManager.settingsPage' }), 'ghost')),
+    el('div', { class: 'row wrap' }, btn('Open the Hosts Panel', () => send('finish')), btn('Open the Market', () => send('command', { id: 'sshManager.market' }), 'ghost'),
+      btn('Open Settings', () => send('command', { id: 'sshManager.settingsPage' }), 'ghost')),
     el('p', { class: 'muted small gap-t' }, 'To see this wizard again: the ⋯ menu at the top of the Hosts panel → Setup Wizard, or run “SSH Manager: Setup Wizard” from the Command Palette.'),
   ];
 }
@@ -59,7 +100,9 @@ const STEPS = [
   { label: 'Sync', art: 'sync', title: 'The same hosts on every computer', lead: 'Optional. Share the config through a file in Dropbox, iCloud Drive or OneDrive.', body: syncBlock },
   { label: 'SSH keys', art: 'keys', title: 'Check your SSH keys', lead: 'Keys are never synced or copied by the extension. This checks the ones your hosts need are on this computer.', body: keysBlock },
   { label: 'Home page', art: 'start', title: 'A home page for your hosts', lead: 'Every host one click away, with the ones you use most on top. It can open by itself when you start the editor.', body: homeStep },
-  { label: 'Shortcuts', art: 'shortcuts', title: 'Work from the keyboard', lead: 'Click the Hosts list once, then:', body: S => shortcutsBlock(S, true) },
+  { label: 'Scripts', art: 'scripts', title: 'Run your commands with one click', lead: 'A script is a command, or a few lines of them, that you save once. Then one click runs it on a host, or types it into the terminal you are in.', body: scriptsStep },
+  { label: 'Market', art: 'market', title: 'Apps and ready-made commands', lead: 'A catalog of apps to install and of commands for disks, services, logs and more. Each one comes in the form the server’s system needs.', body: marketStep },
+  { label: 'Shortcuts', art: 'shortcuts', title: 'Work from the keyboard', lead: 'Click the Hosts list once, then:', body: shortcutsStep },
   { label: 'All set', art: 'done', title: 'You’re all set', lead: 'Here is where things stand.', body: doneBlock },
 ];
 
@@ -78,7 +121,7 @@ function render() {
   const scroll = document.scrollingElement ? document.scrollingElement.scrollTop : 0;
   const bar = el('i');
   bar.style.width = Math.round(((step + 1) / STEPS.length) * 100) + '%';
-  document.getElementById('app').replaceChildren(el('div', { class: 'layout' },
+  redraw(document.getElementById('app'), el('div', { class: 'layout' },
     el('nav', { class: 'nav', 'aria-label': 'Setup steps' },
       el('div', { class: 'brand' }, 'SSH Config Manager'), el('div', { class: 'sub' }, 'Setup'),
       STEPS.map((s, i) => el('button', { class: i < step ? 'done' : '', 'aria-current': String(i === step), onclick: () => go(i) },
@@ -90,8 +133,13 @@ function render() {
         el('span', { class: 'count' }, 'Step ' + (step + 1) + ' of ' + STEPS.length),
         !last && btn('Skip Setup', () => send('finish'), 'ghost'),
         step > 0 && btn('Back', () => go(step - 1), 'ghost'),
-        last ? btn('Finish', () => send('finish')) : btn('Continue', () => go(step + 1))))));
+        last ? btn('Finish', () => send('finish')) : btn('Continue', () => go(step + 1))))), drawn === step);
+  drawn = step;
   if (document.scrollingElement) document.scrollingElement.scrollTop = scroll;
+  // in a narrow page the steps are one row that scrolls sideways: the step that is open stays in view
+  const nav = document.querySelector('.nav');
+  const here = nav && nav.querySelector('button[aria-current="true"]');
+  if (here && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = here.offsetLeft - (nav.clientWidth - here.offsetWidth) / 2;
 }
 
 window.addEventListener('message', ({ data }) => {

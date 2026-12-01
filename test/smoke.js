@@ -10,7 +10,7 @@ exports.run = async function run() {
   const read = () => fs.readFileSync(file, 'utf8');
   const before = read();
 
-  await vscode.workspace.getConfiguration('sshManager').update('configFile', file, vscode.ConfigurationTarget.Global);
+  await vscode.workspace.getConfiguration('sshManager').update('local.configFile', file, vscode.ConfigurationTarget.Global);
   const ext = vscode.extensions.getExtension('vrxt.ssh-config-manager');
   assert.ok(ext, 'extension is installed in the dev host');
   const api = await ext.activate();

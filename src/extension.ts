@@ -9,21 +9,33 @@ import {
   PROVIDERS, findContainer, findHost, hostTags, hostToForm, optionAll, isDisabled, moveGroup, moveHost, moveSection, option, parse, renameContainer, setContainerAttrs, setContainerEnabled, setHostAttrs, setHostEnabled, setPickerFormatting, skipsSectionLevel,
 } from './sshConfig';
 import { ago } from './backups';
+import { CatalogService } from './catalogService';
 import { DoctorPanels } from './doctorPanel';
 import { HEALTH_METHODS, HealthMethod, normalizeCheck, urlProblem } from './health';
 import { HealthController } from './healthController';
+import { clickGate } from './hostRows';
 import { openHostEditor } from './hostEditor';
 import { Panels } from './panels';
 import { describeFilter, emptyFilter } from './search';
 import { folderProblem, sshInFolder } from './remote';
 import { findRemoteProvider, suggestedProvider } from './remoteProvider';
+import { osLabel } from './osProbe';
+import { appliesTo } from './scriptEngine';
+import { ScriptPanels } from './scriptPanels';
+import { ScriptsController } from './scriptsController';
+import { LocalSettings } from './localSettings';
+import { firstLine } from './scriptsModel';
+import { QUESTIONS_COMMAND, questionsSign } from './questions';
+import { AUTO_PLACE_KEY, LOCATION_KEY, placePending, placer } from './scriptsPlace';
+import { SCRIPTS_VIEW_ID, ScriptNode, createScriptsView } from './scriptsTree';
+import { SCRIPT_LOCATIONS, Script, ScriptLocation } from './scriptTypes';
 import { SearchViewProvider } from './searchView';
 import { DotStatus, Theme, folderStatus, statusIconName, statusIconSvg } from './statusIcon';
 import { opensOnStartup } from './startModel';
 import { StartPage } from './startPage';
 import { Store, collapseHome, expandHome } from './store';
 import { SyncController } from './syncController';
-import { COLORS, HostTree, ICONS, Node, autoIcon, hostDetail, hostSummary, isFav } from './tree';
+import { COLORS, HOST_ROW_CLICK, HostNode, HostTree, ICONS, Node, RowNode, autoIcon, esc, hostDetail, hostSummary, isFav } from './tree';
 
 export function activate(context: vscode.ExtensionContext): { activationMs: number } {
   const started = Date.now();
@@ -41,7 +53,19 @@ export function activate(context: vscode.ExtensionContext): { activationMs: numb
   const output = vscode.window.createOutputChannel('SSH Config Manager');
   context.subscriptions.push(output);
   const log = (line: string) => output.appendLine(`${new Date().toLocaleTimeString()}  ${line}`);
-  const store = new Store(vscode.Uri.joinPath(context.globalStorageUri, 'backups').fsPath, log);
+  // which config file, and how it is shared: this computer's own settings, the same in every window (localSettings.ts).
+  // `wizard.shown` is set at the end of the first start in a profile: when it is there, the extension ran in this profile before.
+  const settings = new LocalSettings({
+    dir: context.globalStorageUri.fsPath, profile: context.globalState, usedBefore: context.globalState.get<boolean>('wizard.shown') === true, log,
+  });
+  context.subscriptions.push(settings);
+  // Its questions, and the one about scripts in another place, are messages that leave the screen by themselves: while one
+  // has no answer, a sign in the status bar says so, and a click on it (or the command) asks again.
+  context.subscriptions.push(
+    questionsSign(settings.questions),
+    vscode.commands.registerCommand(QUESTIONS_COMMAND, () => settings.questions.show()),
+  );
+  const store = new Store(vscode.Uri.joinPath(context.globalStorageUri, 'backups').fsPath, log, settings);
   const tree = new HostTree(store);
   const view = vscode.window.createTreeView('sshManager.hosts', {
     treeDataProvider: tree,
@@ -78,7 +102,22 @@ export function activate(context: vscode.ExtensionContext): { activationMs: numb
 
   const search = new SearchViewProvider(store, tree);
   const sync = new SyncController(store, context.globalState);
-  const panels = new Panels(context, store, sync);
+
+  // Scripts and the Market. Nothing is read here: the scripts file and the catalog are loaded when
+  // a list or a page first shows them, and no server is logged in to before the user runs something on it.
+  const catalog = new CatalogService(context, log);
+  // The extension itself has just brought a terminal to the front, with the cursor in it: for a connect, or for a script
+  // the user ran or typed. Never what the user or another extension does with a terminal. See "the default place" below.
+  const terminalShown = new vscode.EventEmitter<void>();
+  context.subscriptions.push(terminalShown);
+  const scripts = new ScriptsController(context, store, catalog, {
+    log,
+    pickHost: node => pickHost(node),
+    noteConnected: h => home.noteConnected(h),
+    terminalShown: () => terminalShown.fire(),
+  });
+
+  const panels = new Panels(context, store, sync, scripts, catalog);
   context.subscriptions.push(sync, panels);
 
   // what is selected, for the keyboard shortcuts that only make sense on a host or on a folder
@@ -142,11 +181,6 @@ export function activate(context: vscode.ExtensionContext): { activationMs: numb
     store,
     view,
     vscode.window.registerWebviewViewProvider(SearchViewProvider.id, search),
-    vscode.workspace.onDidChangeConfiguration(e => {
-      if (e.affectsConfiguration('sshManager.configFile')) {
-        store.reload();
-      }
-    }),
   );
 
   // ---- pickers used when a command is run from the palette instead of the tree
@@ -155,7 +189,23 @@ export function activate(context: vscode.ExtensionContext): { activationMs: numb
     if (node?.type === 'host') {
       return node.host;
     }
-    const picked = await vscode.window.showQuickPick(hostItems(editable), {
+    const items = hostItems(editable);
+    if (!items.some(i => i.h)) {
+      // an empty list with "Select a host" above it says nothing. The message is not waited for: the command that asked ends here.
+      const add = 'New Host';
+      const none = !store.doc.hosts.length && !store.included.some(d => d.hosts.length);
+      void vscode.window
+        .showInformationMessage(
+          none ? 'There are no hosts yet. Add one first, then try again.'
+            : editable ? 'There is no host here that can be changed. Hosts from Include files are read-only.'
+              : 'There is no host to connect to: every entry is a pattern or is disabled.',
+          add,
+        )
+        .then(pick => (pick === add ? vscode.commands.executeCommand('sshManager.addHost') : undefined))
+        .then(undefined, e => log(`Could not open the form for a new host: ${e?.message ?? e}`));
+      return undefined;
+    }
+    const picked = await vscode.window.showQuickPick(items, {
       placeHolder: 'Select a host',
       matchOnDescription: true,
       matchOnDetail: true,
@@ -286,29 +336,42 @@ export function activate(context: vscode.ExtensionContext): { activationMs: numb
     return `ssh ${config ? `-F ${q(config)} ` : ''}${q(name)}`;
   };
 
-  /** Runs a command in a terminal on THIS computer, where the config and keys are. */
-  const runLocal = async (name: string, cmd: string) => {
+  /** Runs a command in a terminal on THIS computer, where the config and keys are. Gives back the terminal it used. */
+  const runLocal = async (name: string, cmd: string): Promise<vscode.Terminal | undefined> => {
     if (vscode.env.remoteName) {
       // In a window that is itself connected to a remote, a normal terminal would open ON that
       // remote. The config and keys live on this computer, so ask for a local terminal instead.
       const before = new Set(vscode.window.terminals);
       await vscode.commands.executeCommand('workbench.action.terminal.newLocal');
-      const local = vscode.window.terminals.find(t => !before.has(t)) ?? vscode.window.activeTerminal;
+      const fresh = vscode.window.terminals.find(t => !before.has(t));
+      if (fresh) {
+        // the other terminals of this window are shells on the remote: this one is not
+        scripts.noteLocalTerminal(fresh);
+      }
+      const local = fresh ?? vscode.window.activeTerminal;
       local?.show();
       local?.sendText(cmd);
-      return;
+      if (local) {
+        terminalShown.fire();
+      }
+      return local;
     }
     const term = vscode.window.createTerminal({ name, iconPath: new vscode.ThemeIcon('remote') });
     term.show();
     term.sendText(cmd);
+    terminalShown.fire();
+    return term;
   };
 
-  const doctor = new DoctorPanels(context, store, runLocal);
+  const doctor = new DoctorPanels(context, store, async (name, cmd) => {
+    await runLocal(name, cmd);
+  });
   context.subscriptions.push(doctor);
 
   const connectTerminal = async (h: Host) => {
+    const name = connectName(h);
     const cmd = sshCommand(h);
-    if (!cmd) {
+    if (!cmd || !name) {
       vscode.window.showInformationMessage(
         h.disabled ? `"${h.alias}" is disabled. Enable it first.` : `"${h.alias}" is a pattern, not a host you can connect to.`,
       );
@@ -316,7 +379,11 @@ export function activate(context: vscode.ExtensionContext): { activationMs: numb
     }
     home.noteConnected(h);
     // start in the host's remote folder when it has one
-    await runLocal(h.alias, sshInFolder(cmd, h.attrs.folder ?? '', !!option(h, 'RemoteCommand')));
+    const term = await runLocal(h.alias, sshInFolder(cmd, h.attrs.folder ?? '', !!option(h, 'RemoteCommand')));
+    if (term) {
+      // the Scripts list goes by this: a script clicked there is meant for the host of the active terminal
+      scripts.noteTerminal(term, name);
+    }
   };
 
   const connectRemote = async (h: Host, reuseWindow: boolean) => {
@@ -358,6 +425,12 @@ export function activate(context: vscode.ExtensionContext): { activationMs: numb
     newWindow: h => connectRemote(h, false),
     edit: h => openHostEditor(store, h.id),
     toggleFavorite: h => store.mutate(d => setHostAttrs(d, h.id, { fav: h.attrs.fav && h.attrs.fav !== '0' ? undefined : '1' })),
+    scripts: h => scripts.showHostMenu([h]),
+    system: h => {
+      // only what is known already: the page never makes anything log in
+      const o = scripts.osOf(h);
+      return o ? osLabel(o) : undefined;
+    },
     status: name => health.get(name)?.status,
     recheck: () => health.check(),
   });
@@ -855,6 +928,8 @@ export function activate(context: vscode.ExtensionContext): { activationMs: numb
       { iconPath: new vscode.ThemeIcon('terminal'), tooltip: 'Connect in Terminal', run: (h: Host) => connectTerminal(h) },
       { iconPath: new vscode.ThemeIcon('remote'), tooltip: 'Open in This Window', run: (h: Host) => connectRemote(h, true) },
       { iconPath: new vscode.ThemeIcon('empty-window'), tooltip: 'Open in New Window', run: (h: Host) => connectRemote(h, false) },
+      // not a way to connect, so never what Enter does: the host's list of scripts, apps and ready-made commands
+      { iconPath: new vscode.ThemeIcon('zap'), tooltip: 'Run Script…', run: (h: Host) => scripts.showHostMenu([h]) },
     ];
     const click = store.doc.settings.click;
     const primary = click === 'terminal' ? actions[0] : click === 'window' ? actions[1] : actions[2];
@@ -1076,6 +1151,8 @@ export function activate(context: vscode.ExtensionContext): { activationMs: numb
         configFile: store.sshConfigFile,
       }),
     );
+    // a background lookup of the server's system that was refused before may work with the key: it is tried again when next needed
+    void scripts.noteKeySetUp(h);
     vscode.window.showInformationMessage(
       `Type the password for ${alias} in the terminal to copy ${path.basename(key.pub)} to the server. After that, ${alias} logs in with the key.`,
     );
@@ -1166,6 +1243,522 @@ export function activate(context: vscode.ExtensionContext): { activationMs: numb
     }
     await store.mutate(d => deleteContainer(d, c.id));
   });
+
+  // ---- scripts and the market: saved commands run on a host, the list that sits beside the terminal, the catalog of apps
+
+  // (the catalog and the controller are made at the top, next to the settings page that shows their settings)
+  const scriptPanels = new ScriptPanels(context, scripts, catalog, store);
+  const scriptsView = createScriptsView(context, scripts);
+  context.subscriptions.push(
+    scriptsView,
+    scriptPanels,
+    scripts,
+    catalog,
+    scripts.onDidRequestEdit(e => scriptPanels.showScripts(e)),
+    scripts.onDidRequestMarket(e => scriptPanels.showMarket(e)),
+    // the host's tooltip names its system, and so does its tile on the home page
+    scripts.onDidChangeSystems(() => {
+      tree.redraw();
+      home.refresh();
+    }),
+  );
+
+  const isHostNode = (n: unknown): n is HostNode => !!n && (n as HostNode).type === 'host' && !!(n as HostNode).host;
+  /**
+   * The hosts a command is for: the row it was run on, or the whole selection when that row is part
+   * of it. With neither (the Command Palette, the terminal's own menu, which hands over a terminal):
+   * the host of the active terminal, when that terminal was opened to one from here or is a shell
+   * of a Remote-SSH window that is connected to one. A host that is only a guess (the window was
+   * opened to an address, see `ScriptsController.target`) is not taken: the user picks then.
+   */
+  const hostsFor = (node: unknown, selected: unknown): Host[] => {
+    const rows: unknown[] = Array.isArray(selected) && selected.length ? selected : [node];
+    // a favorite is listed twice (under Favorites and in its folder): each host once
+    const hosts = [...new Set(rows.filter(isHostNode).map(n => n.host))];
+    if (hosts.length) {
+      return hosts;
+    }
+    const active = scripts.target();
+    return active && !active.guessed ? [active.host] : [];
+  };
+  const hostsOrPick = async (node: unknown, selected: unknown): Promise<Host[]> => {
+    const hosts = hostsFor(node, selected);
+    if (hosts.length) {
+      return hosts;
+    }
+    const h = await pickHost(undefined);
+    return h ? [h] : [];
+  };
+
+  // Run Script…: the host's list (favorites, recent, all scripts, apps, ready-made commands). Several selected hosts: it runs on each.
+  // It opens at the top of the window, so it is for the places that have no row to open a menu on: the Command Palette, a
+  // keyboard shortcut, the terminal's menu. A host's row in the Hosts panel has the menu and the rows below instead.
+  reg('sshManager.runScript', (node, selected) => scripts.showHostMenu(hostsFor(node, selected)));
+
+  // ---- a host's row in the Hosts panel: the bolt's menu, and its scripts as rows under it ("Show Scripts Here")
+
+  tree.scriptRows = (h, everyRow) => {
+    const system = scripts.osOf(h);
+    return { ...scripts.hostList(h, system, { everyRow }), system };
+  };
+  tree.scriptTooltip = (s, h, system) => scriptsView.tree.tooltip(s, system, appliesTo(s, system), esc(connectName(h) ?? h.alias));
+  const redrawRows = () => {
+    if (tree.openCount) {
+      tree.redraw();
+    }
+  };
+  context.subscriptions.push(
+    // the rows follow the scripts, what ran last, and the ready-made commands among those once the catalog is known
+    scripts.onDidChange(redrawRows),
+    scripts.onDidChangeRecent(redrawRows),
+    catalog.onDidChange(redrawRows),
+    vscode.workspace.onDidChangeConfiguration(e => e.affectsConfiguration('sshManager.scripts.recent') && redrawRows()),
+  );
+
+  const revealRow = async (node: HostNode, options: { expand?: boolean; focus: boolean }) => {
+    try {
+      // (never selected: a selection is what the keyboard shortcuts and the other commands act on)
+      await view.reveal(node, { ...options, select: false });
+    } catch (e: any) {
+      log(`Hosts: the row of ${node.host.alias} could not be shown: ${e?.message ?? e}`);
+    }
+  };
+  // The menu of the bolt hands over the row alone, without a second argument, while that row has not been drawn a second
+  // time; the editor then leaves the menu open until the focus goes somewhere else. A command that opens a page moves the
+  // focus by itself. One that does not puts it on the row. That is also why these are registered plainly: the count shows.
+  const closeRowMenu = (node: HostNode, args: unknown[]) => (args.length === 1 ? revealRow(node, { focus: true }) : Promise.resolve());
+  const notConnectable = (h: Host) =>
+    vscode.window.showInformationMessage(h.disabled ? `"${h.alias}" is disabled. Enable it first.` : `"${h.alias}" is a pattern, not a host you can connect to.`);
+
+  // rows that are being opened: showing a row can report it as collapsed on the way
+  const opening = new Set<string>();
+  let closing: ReturnType<typeof setTimeout> | undefined;
+  context.subscriptions.push({ dispose: () => clearTimeout(closing) });
+
+  regPlain('sshManager.hostScriptsShow', async (...args: unknown[]) => {
+    const node = args[0];
+    if (!isHostNode(node)) {
+      return;
+    }
+    // the same moment as opening the host's Run Script… list: its system is looked up now when the setting says so
+    if (node.host.isPattern || !(await scripts.openHostRows(node.host))) {
+      await closeRowMenu(node, args);
+      return;
+    }
+    const id = tree.rowId(node);
+    opening.add(id);
+    // A host whose system is not known lists every favorite and recent script. Should the system be found while the rows are
+    // there, they all stay where they are, as in the Run Script… list: one that does not fit then says so.
+    tree.setOpen(node, true, { everyRow: !scripts.osOf(node.host) });
+    tree.redraw();
+    try {
+      // A row the editor has drawn before keeps the state it had, whatever the row says now: it has to be told to expand.
+      // The focus stays where it is, or the row would jump to the middle of the panel.
+      await revealRow(node, { expand: true, focus: args.length === 1 });
+    } finally {
+      opening.delete(id);
+    }
+  });
+  regPlain('sshManager.hostScriptsHide', async (...args: unknown[]) => {
+    const node = args[0];
+    if (!isHostNode(node)) {
+      return;
+    }
+    tree.setOpen(node, false);
+    tree.redraw();
+    await closeRowMenu(node, args);
+  });
+  // what an open host's row runs at a click when the host has no click action: nothing. It only keeps the row from closing (see the tree)
+  regPlain(HOST_ROW_CLICK, () => undefined);
+  // collapsing the row is the other way to hide them: the row has no twistie again
+  context.subscriptions.push(view.onDidCollapseElement(e => {
+    const node = e.element;
+    if (isHostNode(node) && tree.isOpen(node) && !opening.has(tree.rowId(node))) {
+      tree.setOpen(node, false);
+      // "Collapse All" reports one host after the other: drawing at the first would lose the others
+      clearTimeout(closing);
+      closing = setTimeout(() => tree.redraw(), 100);
+    }
+  }));
+
+  // The Market page for the host of a row (from the Command Palette: for the selected host, or the active terminal's).
+  const hostMarket = async (args: unknown[], tab?: 'apps' | 'commands') => {
+    const picked: unknown = args.length ? args[0] : view.selection[0];
+    // a script under a host that is selected stands for that host
+    const node = !isHostNode(picked) && (picked as RowNode | undefined)?.type === 'row' ? (picked as RowNode).row : picked;
+    if (isHostNode(node) && !connectName(node.host)) {
+      notConnectable(node.host);
+      await closeRowMenu(node, args);
+      return;
+    }
+    const h = isHostNode(node) ? node.host : scripts.target()?.host;
+    const host = h && connectName(h);
+    scriptPanels.showMarket({ ...(host ? { host } : {}), ...(tab ? { tab } : {}) });
+  };
+  regPlain('sshManager.hostMarket', (...args: unknown[]) => hostMarket(args, 'apps'));
+  regPlain('sshManager.hostCommands', (...args: unknown[]) => hostMarket(args, 'commands'));
+  regPlain('sshManager.hostBrowseMarket', (...args: unknown[]) => hostMarket(args));
+
+  // a script under a host: a click runs it on that host, the same way as picking it in the host's Run Script… list
+  type RowScript = RowNode & { item: { kind: 'script' } };
+  const isRowScript = (n: unknown): n is RowScript => !!n && (n as RowNode).type === 'row' && (n as RowNode).item?.kind === 'script' && isHostNode((n as RowNode).row);
+  // The second half of a double click is dropped whatever row it lands on (the first half moves the rows), and so is a
+  // click on a script that is still on its way to that host (it may be waiting for the host's system): see clickGate.
+  const rowClick = clickGate();
+  regPlain('sshManager.hostScriptRun', async (node?: unknown) => {
+    if (!isRowScript(node)) {
+      return;
+    }
+    const { host } = node.row;
+    await rowClick(`${host.file}|${host.id}|${node.item.script.id}`, () => scripts.runOnHosts({ id: node.item.script.id }, [host]));
+  });
+  regPlain('sshManager.hostScriptCopy', async (node?: unknown) => {
+    if (isRowScript(node)) {
+      await scripts.run({ id: node.item.script.id }, { hosts: [node.row.host], how: 'copy' });
+    }
+  });
+  regPlain('sshManager.hostScriptEdit', (node?: unknown) => {
+    if (isRowScript(node) && node.item.own) {
+      scriptPanels.showScripts({ id: node.item.script.id });
+    }
+  });
+
+  reg('sshManager.detectSystem', async (node, selected) => {
+    const hosts = await hostsOrPick(node, selected);
+    if (!hosts.length) {
+      return;
+    }
+    const usable = hosts.filter(h => connectName(h));
+    if (usable.length <= 1 || scripts.detectMode() === 'off') {
+      // one host: it says itself what it found, or why it could not look
+      await scripts.detectSystem(usable[0] ?? hosts[0], { force: true });
+      return;
+    }
+    // several hosts: one summary instead of a message for each. It also names the hosts whose system was set by hand and left as it is
+    await vscode.window.withProgress({ location: { viewId: 'sshManager.hosts' } }, () => scripts.detectSeveral(usable));
+  });
+
+  reg('sshManager.setSystem', async node => {
+    const h = isHostNode(node) ? node.host : (await hostsOrPick(undefined, undefined))[0];
+    if (!h) {
+      return;
+    }
+    if (!connectName(h)) {
+      vscode.window.showInformationMessage(
+        h.disabled ? `"${h.alias}" is disabled. Enable it first.` : `"${h.alias}" is a pattern, not a host you can connect to.`,
+      );
+      return;
+    }
+    await scripts.setSystem(h);
+  });
+
+  // the pages. A button in a view's title hands over the row that has the focus there: only a folder of the Scripts list is of use
+  regPlain('sshManager.scriptsPage', () => scriptPanels.showScripts());
+  regPlain('sshManager.newScript', (node?: unknown) => {
+    const folder = !!node && (node as ScriptNode).type === 'folder' ? String((node as { name?: unknown }).name ?? '') : '';
+    scriptPanels.showScripts({ create: folder ? { folder } : {} });
+  });
+  regPlain('sshManager.market', () => {
+    // aimed at the host of the active terminal, when there is one
+    const active = scripts.target();
+    const host = active && connectName(active.host);
+    scriptPanels.showMarket(host ? { host } : undefined);
+  });
+  regPlain('sshManager.scriptsSettings', () => panels.showSettings('scripts'));
+  regPlain('sshManager.importScripts', () => scripts.importFile());
+  regPlain('sshManager.exportScripts', () => scripts.exportFile());
+
+  regPlain('sshManager.updateCatalog', async () => {
+    const check = () => vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: 'Checking for Market updates…' }, () => catalog.refresh(true));
+    let result = await check();
+    if (result === 'off') {
+      const on = 'Turn On';
+      const pick = await vscode.window.showInformationMessage('Market updates are switched off in the settings. The Market shows the catalog that came with the extension.', on);
+      if (pick !== on) {
+        return;
+      }
+      await vscode.workspace.getConfiguration('sshManager').update('market.updates', true, vscode.ConfigurationTarget.Global);
+      result = await check();
+    }
+    if (result === 'failed' || result === 'off') {
+      const details = 'Show Details';
+      const pick = await vscode.window.showWarningMessage('The Market catalog could not be updated. The one you have keeps working.', details);
+      if (pick === details) {
+        output.show(true);
+      }
+      return;
+    }
+    const versions = (await catalog.get()).sources.filter(s => s.official && typeof s.version === 'number').map(s => s.version as number);
+    const version = versions.length ? ` (version ${Math.max(...versions)})` : '';
+    vscode.window.showInformationMessage(result === 'updated' ? `The Market catalog was updated${version}.` : `The Market catalog is up to date${version}.`);
+  });
+
+  // Where the Scripts list sits. A place the user chooses is applied at once: the editor then opens that place
+  // and puts the cursor there. The default place, next to the terminal, is reached by one move the extension
+  // makes by itself, once per profile, at a moment when that opens nothing new: see `placeByItself` below.
+  // What "Move Scripts Panel…" offers. Next to the terminal the editor draws the terminal as one of two views, each under
+  // a small header of its own. The terminal's buttons (new terminal, split, Kill) are in that header then, and the editor
+  // shows the buttons of such a header only while the pointer is over the view or the cursor is in it.
+  const MOVE_CHOICES: { where: ScriptLocation; label: string; detail: string }[] = [
+    // (a detail is one line, cut where the list ends: this one fits its 600 pixels, with what matters most first)
+    { where: 'terminal', label: '$(terminal) Next to the terminal', detail: 'The terminal’s + and split buttons show only while the pointer or the cursor is in it' },
+    { where: 'panel', label: '$(layout-panel) In a tab of its own', detail: 'A tab named SCM Scripts in the bottom panel, next to Terminal and Problems' },
+    { where: 'sidebar', label: '$(layout-sidebar-left) In the SSH side bar', detail: 'With the Hosts list' },
+  ];
+  // an internal command of the editor, so not every build has it; the tab of its own keeps working without
+  const MOVE_COMMAND = 'vscode.moveViews';
+  const focusScripts = async () => {
+    try {
+      await vscode.commands.executeCommand(`${SCRIPTS_VIEW_ID}.focus`);
+    } catch (e: any) {
+      log(`Scripts: the list could not be shown: ${e?.message ?? e}`);
+    }
+  };
+  /** Moves the list; throws in an editor that cannot. The editor ends the move by opening the place and putting the cursor there. */
+  const moveList = async (where: ScriptLocation) => {
+    if (where === 'panel') {
+      await vscode.commands.executeCommand(`${SCRIPTS_VIEW_ID}.resetViewLocation`);
+    } else {
+      await vscode.commands.executeCommand(MOVE_COMMAND, {
+        viewIds: [SCRIPTS_VIEW_ID],
+        destinationId: where === 'terminal' ? 'terminal' : 'workbench.view.extension.sshManager',
+      });
+    }
+  };
+  const applyLocation = async (where: ScriptLocation) => {
+    try {
+      await moveList(where);
+      await context.globalState.update(LOCATION_KEY, where);
+    } catch (e: any) {
+      log(`Scripts: the list could not be moved (${where}): ${e?.message ?? e}`);
+      // not waited for: the list is shown where it is meanwhile
+      void vscode.window.showInformationMessage(`${vscode.env.appName} cannot move the Scripts list by itself. Drag the “SCM Scripts” tab to where you want it.`);
+      // The place counts as tried. "Show Scripts Panel" then just shows the list instead of failing, and saying so, every
+      // time; choosing a place again (Move Scripts Panel…, or the setting) still tries once more.
+      await context.globalState.update(LOCATION_KEY, where);
+    }
+    await focusScripts();
+  };
+  // true while "Move Scripts Panel…" writes the setting: it moves the list itself, so the listener below leaves that change alone
+  let moving = false;
+  const setLocation = async (where: ScriptLocation) => {
+    // the user chose a place: from now on the list is never put anywhere by itself
+    await context.globalState.update(AUTO_PLACE_KEY, 'chosen');
+    const cfg = vscode.workspace.getConfiguration('sshManager');
+    // written also when it is the default: the setting then names what was chosen
+    if (cfg.inspect<unknown>('scripts.location')?.globalValue !== where) {
+      moving = true;
+      try {
+        await cfg.update('scripts.location', where, vscode.ConfigurationTarget.Global);
+      } catch (e: any) {
+        vscode.window.showErrorMessage(`SSH Config Manager: could not save the setting: ${e?.message ?? e}`);
+      } finally {
+        moving = false;
+      }
+    }
+    await applyLocation(where);
+  };
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration(e => {
+      // only in the window the user is in: every window hears of the change, and one move is enough
+      if (e.affectsConfiguration('sshManager.scripts.location') && !moving && vscode.window.state.focused) {
+        if ((SCRIPT_LOCATIONS as readonly unknown[]).includes(scripts.placeFacts().setting)) {
+          // written into the settings by hand: a choice like any other
+          void context.globalState.update(AUTO_PLACE_KEY, 'chosen');
+        }
+        void applyLocation(scripts.location());
+      }
+      if (e.affectsConfiguration('sshManager.scripts.rowButton')) {
+        // the buttons of a row are worked out when it is drawn
+        tree.redraw();
+      }
+    }),
+  );
+
+  // ---- the default place: next to the terminal, by one move the extension makes itself
+  //
+  // The editor ends every move of a view by opening the place it went to and putting the cursor there. Done at
+  // start-up that would open the bottom panel, start a terminal and take the keyboard away from whatever the user
+  // is typing into. So the move waits for a moment at which the editor has nothing new to show: the extension has
+  // just shown a terminal itself (a connect, a script), or the user shows the list. `autoPlace` (scriptsPlace.ts)
+  // holds the rule and is asked a moment after start-up, never inside activate(); what it decides is recorded for
+  // the whole profile (globalState `scripts.autoPlace`), so it happens once, in one window.
+  //
+  // What a terminal reports about itself is no such moment: "it was interacted with" is also true when another
+  // extension sends it text, or when a program in it answers a query, while the user types into a file.
+  //
+  // One thing cannot be told: whether the user dragged the list somewhere before that first moment. A list that comes
+  // on screen may have been dropped there just now, and it is then moved once all the same; the message says where it
+  // went and offers the other places.
+  let canMove: boolean | undefined;
+  // A terminal can sit in the editor area as a tab: one that is shown there says nothing about the panel. New
+  // terminals go there by a setting of the editor, and their tab is not there yet at the moment they are shown.
+  const terminalInEditor = () => vscode.workspace.getConfiguration('terminal.integrated').get<string>('defaultLocation') === 'editor'
+    || vscode.window.tabGroups.all.some(g => g.tabs.some(t => t.input instanceof vscode.TabInputTerminal));
+  let waiting: vscode.Disposable[] = [];
+  const stopWaiting = () => {
+    waiting.forEach(d => d.dispose());
+    waiting = [];
+  };
+  const tellPlaced = async () => {
+    const move = 'Move It…';
+    const pick = await vscode.window.showInformationMessage(
+      'The Scripts list now sits next to the terminal. There, the terminal’s + and split buttons show only while the pointer or the cursor is in the terminal.',
+      move, 'OK');
+    if (pick === move) {
+      await vscode.commands.executeCommand('sshManager.scriptsLocation');
+    }
+  };
+  /** Asks the rule and does what it says. Resolves to true when the list was moved just now. */
+  const placeByItself = placer({
+    facts: () => scripts.placeFacts(),
+    remember: async (key, value) => {
+      await context.globalState.update(key, value);
+      // an open settings page or wizard shows where the list sits, and whether it is still to be put there
+      panels.refresh();
+    },
+    canMove: async () => {
+      if (!canMove) {
+        try {
+          canMove = (await vscode.commands.getCommands(true)).includes(MOVE_COMMAND);
+        } catch {
+          canMove = false;
+        }
+      }
+      return canMove;
+    },
+    focused: () => vscode.window.state.focused,
+    move: () => moveList('terminal'),
+    showList: focusScripts,
+    tell: () => void tellPlaced(),
+    log,
+    settled: stopWaiting,
+  });
+  const placeTimer = setTimeout(async () => {
+    // settles what needs no move: a place that is set, a profile of an earlier build, an editor that cannot move a view
+    await placeByItself('start');
+    if (!placePending(scripts.placeFacts())) {
+      return;
+    }
+    waiting.push(
+      // the extension showed a terminal of the panel itself: the Terminal tab is on screen and the cursor is in it already
+      terminalShown.event(() => {
+        if (!terminalInEditor()) {
+          void placeByItself('terminal');
+        }
+      }),
+      // the user opened the list in its own tab
+      scriptsView.view.onDidChangeVisibility(e => {
+        if (e.visible) {
+          void placeByItself('list');
+        }
+      }),
+    );
+  }, 1500);
+  context.subscriptions.push({
+    dispose: () => {
+      clearTimeout(placeTimer);
+      stopWaiting();
+    },
+  });
+
+  regPlain('sshManager.scriptsPanel', async () => {
+    // asked for before the list was put in its default place: this is the moment
+    if (await placeByItself('asked')) {
+      return;
+    }
+    const where = scripts.location();
+    // the setting names a place the list was never put on this computer (it was changed in the settings file): put it there now
+    if (where !== (context.globalState.get<string>(LOCATION_KEY) ?? 'panel')) {
+      await applyLocation(where);
+    } else {
+      await focusScripts();
+    }
+  });
+
+  // A place handed over (by the settings page, where it was already chosen) is used as it is. A
+  // button in the view's title hands over the focused row instead, which is not a place: ask then.
+  regPlain('sshManager.scriptsLocation', async (where?: unknown) => {
+    if (typeof where === 'string' && (SCRIPT_LOCATIONS as readonly string[]).includes(where)) {
+      await setLocation(where as ScriptLocation);
+      return;
+    }
+    const now = scripts.location();
+    // no place was chosen and the list was not put next to the terminal yet: it is still where the editor first showed it
+    const pending = placePending(scripts.placeFacts());
+    type Item = vscode.QuickPickItem & { where: ScriptLocation };
+    const items: Item[] = MOVE_CHOICES.map(i => ({ ...i, description: i.where === now && !pending ? 'current' : undefined }));
+    // a list of its own, so that the highlight can start on the place the list is in now
+    const chosen = await new Promise<ScriptLocation | undefined>(resolve => {
+      const qp = vscode.window.createQuickPick<Item>();
+      let picked: ScriptLocation | undefined;
+      qp.title = 'Move Scripts Panel';
+      qp.placeholder = 'Where do you want the Scripts list?';
+      qp.matchOnDetail = true;
+      qp.items = items;
+      qp.activeItems = items.filter(i => i.where === now);
+      qp.onDidAccept(() => {
+        picked = (qp.selectedItems[0] ?? qp.activeItems[0])?.where;
+        qp.hide();
+      });
+      qp.onDidHide(() => {
+        qp.dispose();
+        resolve(picked);
+      });
+      qp.show();
+    });
+    if (chosen) {
+      await setLocation(chosen);
+    }
+  });
+
+  // the rows of the Scripts list
+  type ScriptRow = Extract<ScriptNode, { type: 'script' }>;
+  const isScriptRow = (n: unknown): n is ScriptRow => !!n && (n as ScriptRow).type === 'script' && !!(n as ScriptRow).script;
+  /** The script a command is for: the row it was run on, else the row selected in the Scripts list, else a pick. Always as the file holds it now. */
+  const pickScript = async (node: unknown): Promise<Script | undefined> => {
+    const row = [node, scriptsView.view.selection[0]].find(isScriptRow);
+    if (row) {
+      const s = scripts.get(row.script.id);
+      if (!s) {
+        vscode.window.showWarningMessage('That script is no longer there.');
+      }
+      return s;
+    }
+    const all = [...scripts.scripts()].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
+    if (!all.length) {
+      vscode.window.showInformationMessage('There are no scripts yet.');
+      return undefined;
+    }
+    const picked = await vscode.window.showQuickPick(
+      all.map(s => ({ label: s.name, description: s.folder, detail: firstLine(s), s })),
+      { placeHolder: 'Select a script', matchOnDescription: true, matchOnDetail: true },
+    );
+    return picked?.s;
+  };
+  const onScript = (id: string, fn: (s: Script) => unknown) =>
+    regPlain(id, async (node?: unknown) => {
+      const s = await pickScript(node);
+      if (s) {
+        await fn(s);
+      }
+    });
+
+  // Run goes to the host of the active terminal (in a terminal of its own), or asks for a host; Run on Host… always asks
+  onScript('sshManager.scriptRun', s => scripts.run({ id: s.id }));
+  onScript('sshManager.scriptRunOn', s => scripts.run({ id: s.id }, { ask: true }));
+  onScript('sshManager.scriptPaste', s => scripts.run({ id: s.id }, { how: 'paste' }));
+  onScript('sshManager.scriptCopy', s => scripts.run({ id: s.id }, { how: 'copy' }));
+  onScript('sshManager.scriptEdit', s => scriptPanels.showScripts({ id: s.id }));
+  onScript('sshManager.scriptDuplicate', async s => {
+    const copy = await scripts.duplicate(s.id);
+    if (copy) {
+      // straight into the editor, to give the copy a name of its own
+      scriptPanels.showScripts({ id: copy.id });
+    }
+  });
+  onScript('sshManager.scriptFavorite', s => scripts.setFavorite(s.id, !s.fav));
+  onScript('sshManager.scriptDelete', s => scripts.remove(s.id));
 
   // the home page, when this window is one it should open in (see `sshManager.startPage.open`)
   const firstRun = !context.globalState.get<boolean>('wizard.shown');

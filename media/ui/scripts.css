@@ -1,0 +1,268 @@
+/* The Scripts page and the Market page. Builds on ui.css; colors come from the user's VS Code theme. */
+
+/* the colors a group of apps or commands can have */
+.c-red { --c: var(--vscode-charts-red, #f85149); } .c-orange { --c: var(--vscode-charts-orange, #d18616); } .c-yellow { --c: var(--vscode-charts-yellow, #d29922); }
+.c-green { --c: var(--vscode-charts-green, #3fb950); } .c-blue { --c: var(--vscode-charts-blue, #1f6feb); } .c-purple { --c: var(--vscode-charts-purple, #a371f7); }
+
+.none { color: var(--muted); padding: 26px 2px; }
+.back { display: none; margin: 0 0 12px; }
+
+/* ================================================================ Scripts page: the list on the left */
+.sp { display: grid; grid-template-columns: 300px minmax(0, 1fr); min-height: 100vh; }
+.sp-list { border-right: 1px solid var(--line); position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; min-width: 0; }
+.sp-list .top { padding: 20px 14px 8px; display: flex; flex-direction: column; gap: 12px; }
+.sp-list .brand { font-weight: 600; font-size: 1.15em; line-height: 1.3; }
+.sp-list .sub { color: var(--muted); font-size: .9em; }
+.sp-list .search input { padding: 5px 28px 5px 9px; }
+.sp-list .rows { flex: 1 1 auto; overflow: auto; padding: 0 8px 10px; }
+.sp-list .where { margin: 14px 8px 4px; }
+.sp-list .group:first-child .where { margin-top: 6px; }
+.sp-list .none { padding: 16px 8px; }
+.sp-list .bottom { border-top: 1px solid var(--line); padding: 10px 14px 12px; }
+.sp-list .bottom .row { gap: 4px 14px; }
+.sp-list .file { margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.srow { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; border: 0; background: transparent; color: inherit; padding: 6px 8px; border-radius: 6px; margin-bottom: 1px; min-width: 0; }
+.srow:hover { background: var(--hover); }
+/* the script was opened from elsewhere and the mouse has not moved since: where it last stood says nothing */
+.away .srow:hover:not([aria-current="true"]) { background: transparent; }
+.srow[aria-current="true"] { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
+.srow:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+.srow .a, .srow .d { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.srow .a { font-weight: 600; }
+.srow .d { color: var(--muted); font-size: .86em; }
+.srow[aria-current="true"] .d { color: inherit; opacity: .78; }
+.srow .star { color: var(--warn); flex: 0 0 auto; }
+.srow .flag { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
+
+/* ================================================================ Scripts page: the editor */
+.sp .main { padding-bottom: 0; }
+.ehead { display: flex; align-items: flex-start; gap: 12px; margin: 0 0 16px; }
+.ehead h1 { overflow-wrap: anywhere; }
+.ehead .meta { margin: 0; }
+button.star { flex: 0 0 auto; width: 32px; height: 32px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--muted); font-size: 1.2em; line-height: 1; padding: 0; }
+button.star:hover { background: var(--hover); }
+button.star[aria-pressed="true"] { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 55%, transparent); }
+button.star:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
+
+/* the command: a tab for every system that has a text of its own */
+.tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px 8px 0; border-bottom: 1px solid var(--line); }
+.tabs [role="tab"] { border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); padding: 6px 11px 7px; margin-bottom: -1px; border-radius: 5px 5px 0 0; }
+.tabs [role="tab"]:hover { color: var(--vscode-foreground); background: var(--hover); }
+.tabs [role="tab"][aria-selected="true"] { color: var(--vscode-foreground); font-weight: 600; border-bottom-color: var(--vscode-focusBorder); }
+.tabs [role="tab"]:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -2px; }
+.tabs .add { margin: 0 0 5px auto; max-width: 180px; border-color: transparent; background: transparent; color: var(--vscode-textLink-foreground); cursor: pointer; }
+.tabs .add:hover { border-color: var(--line); }
+.tabs .add option, .tabs .add optgroup { color: var(--vscode-dropdown-foreground, var(--vscode-foreground)); background: var(--vscode-dropdown-background, var(--vscode-input-background)); }
+.tpanel { padding: 12px 14px; }
+.thint { display: flex; gap: 14px; align-items: baseline; margin-top: 8px; }
+.thint .link { white-space: nowrap; }
+.keys-hint { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; }
+.keys-hint span { white-space: nowrap; }
+.keys-hint kbd { min-width: 0; margin: 0 2px 0 0; padding: 0 5px; font-size: .9em; }
+
+/* the values a script asks for: three columns under their headings */
+#marks { container-type: inline-size; }
+.mark, .marks-head { display: grid; grid-template-columns: minmax(110px, .7fr) minmax(0, 1.4fr) minmax(0, 1fr); gap: 10px; align-items: center; padding: 10px 16px; }
+.mark + .mark { border-top: 1px solid var(--line); }
+.marks-head { padding: 9px 16px 0; color: var(--muted); font-size: .86em; }
+.marks-head + .mark { padding-top: 5px; }
+.mark code { justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mark .mcell { display: block; min-width: 0; }
+.mark .ml { display: none; color: var(--muted); font-size: .86em; margin-bottom: 2px; white-space: nowrap; }
+.mark input { width: 100%; min-width: 0; }
+/* too narrow for three columns: the name on a line of its own, and what each box is for above the box */
+@container (max-width: 520px) {
+  .mark { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; align-items: end; }
+  .marks-head { display: none; }
+  .marks-head + .mark { padding-top: 10px; }
+  .mark code { grid-column: 1 / -1; }
+  .mark .ml { display: block; }
+}
+
+/* A control that does not fit next to its description goes under it (ui.css). The choices of "When it has run" are long. In a card too narrow for them side by side they go one under the
+   other; and should a font make them a little wider than the card, their words fold instead of being cut off. */
+.stackable { container-type: inline-size; }
+.stackable .seg { flex: 0 1 auto; max-width: 100%; }
+@container (max-width: 520px) {
+  .stackable .seg[data-o="run"] { display: flex; flex-direction: column; flex-basis: 100%; }
+  .stackable .seg[data-o="run"] button + button { border-left: 0; border-top: 1px solid var(--line); }
+}
+
+/* what the script comes down to on a host */
+.pv .aim { gap: 8px 10px; margin: 0 0 10px; }
+.pv .aim label { font-weight: 600; }
+.pv .aim select { flex: 0 1 360px; min-width: 0; }
+.pv .why { margin: 0; }
+.pv p.small { margin: 0 0 8px; }
+.facts { margin: 10px 0 0; padding: 0 0 0 18px; color: var(--muted); font-size: .92em; }
+.facts li { margin: 2px 0; }
+
+.sp .foot { margin-top: 22px; flex-wrap: wrap; }
+/* a short message comes up above the buttons, not over them */
+.page-scripts .toast { bottom: 74px; }
+.foot .state { display: inline-flex; align-items: center; gap: 7px; margin: 0 2px 0 auto; white-space: nowrap; }
+.foot .state .dot { transform: none; }
+.foot .state.dirty { color: var(--vscode-foreground); }
+
+/* nothing saved yet */
+.empty { text-align: center; padding: 30px 0 20px; }
+.empty img { width: 100%; max-width: 420px; border-radius: 12px; display: block; margin: 0 auto 24px; }
+.empty .lead { margin: 0 auto 20px; }
+.empty .row { justify-content: center; }
+
+/* ================================================================ Market page */
+.market { max-width: 1280px; margin: 0 auto; padding: 22px 28px 0; min-height: 100vh; display: flex; flex-direction: column; }
+/* The head of the page is one band: first the picture, then the title and what the page is for. The band has the color the
+   picture is drawn on (#061642: the middle value of its background, and of the pixels where the shown part of it ends; the
+   last column of the file is one step off, #071641), so the picture has no edge one could see. The band keeps that color in
+   every theme, and so does its text: white is 17.5 to 1 on that blue, the line under the title 12 to 1.
+   My Scripts stands beside the band, at its middle. */
+.mhead { display: flex; align-items: center; gap: 16px; }
+.mband { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 16px; padding-right: 22px; border-radius: var(--radius); background: #061642; color: #ffffff; overflow: hidden; }
+.mband .txt { flex: 1 1 auto; min-width: 0; padding: 14px 0; }
+/* should the picture ever be missing, the text does not stand at the very edge */
+.mband .txt:first-child { padding-left: 22px; }
+.mband h1 { color: #ffffff; margin: 0 0 2px; }
+.mband .lead { color: #d0d7e6; margin: 0; max-width: 110ch; }
+/* The picture: its middle, where the drawing is (the file has a wide empty margin left and right of it). It gets smaller with
+   the page and is there at every width. Its last pixels fade into the band on all four sides: the grain a jpg has in a flat
+   color ends nowhere in a line. */
+.mband .hero { flex: 0 0 auto; display: block; height: clamp(56px, 13vw, 104px); width: auto; aspect-ratio: 6 / 5; object-fit: cover;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent), linear-gradient(transparent, #000 9%, #000 91%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent), linear-gradient(transparent, #000 9%, #000 91%, transparent);
+  -webkit-mask-composite: source-in; mask-composite: intersect; -webkit-user-drag: none; }
+.vscode-high-contrast .mband, .vscode-high-contrast-light .mband { border: 1px solid var(--vscode-contrastBorder, var(--vscode-foreground)); }
+.market .none p { margin: 0; }
+/* tabs, search and the host stay in view while the tiles scroll */
+.mbar { position: sticky; top: 0; z-index: 3; background: var(--vscode-editor-background); padding: 12px 0 10px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.mbar .seg button { padding: 6px 14px; white-space: nowrap; }
+.mbar .search { flex: 1 1 220px; }
+.mbar .search input { font-size: 1.05em; padding: 7px 30px 7px 12px; border-radius: 8px; }
+.mbar .aim { gap: 8px; min-width: 0; }
+.mbar .aim label { color: var(--muted); }
+.mbar .aim select { max-width: 270px; padding: 6px; border-radius: 6px; }
+.mbar .aim .btn { padding: 6px 12px; }
+.market .picks { margin: 2px 0 4px; }
+/* a group that has nothing for the chosen system */
+.pick.zero:not([aria-pressed="true"]) { color: var(--muted); }
+.mbody { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; flex: 1 1 auto; margin-top: 6px; }
+.mbody.split { grid-template-columns: minmax(0, 1fr) minmax(380px, 46%); }
+.mbody:not(.split) .mdetail { display: none; }
+.mdetail { position: sticky; top: 66px; max-height: calc(100vh - 78px); overflow: auto; margin-top: 10px; }
+
+.msec { margin: 0 0 16px; }
+.msec > .where { display: flex; gap: 8px; margin: 10px 0 8px; }
+.msec > .where .n { font-weight: 400; }
+.mtiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 9px; }
+.mtile { display: flex; align-items: flex-start; gap: 11px; text-align: left; width: 100%; min-width: 0; padding: 11px 12px; border-radius: 9px;
+  border: 1px solid var(--line); background: var(--card); color: var(--vscode-foreground); }
+.mtile:hover { background: var(--hover); border-color: var(--vscode-focusBorder); }
+.mtile:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 1px; }
+.mtile[aria-current="true"] { border-color: var(--vscode-focusBorder); box-shadow: 0 0 0 1px var(--vscode-focusBorder) inset; }
+.mtile .a { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mtile .d { color: var(--muted); font-size: .9em; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.mtile .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
+.mtile mark { background: var(--vscode-editor-findMatchHighlightBackground, rgba(234,92,0,.33)); color: inherit; border-radius: 2px; }
+.msec.off .mtile { opacity: .62; }
+/* the square in front of a name: an icon (or, for an app of a catalog of your own, a letter), tinted in the color of its group */
+.av { flex: 0 0 auto; width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; font-weight: 700; font-size: 1.05em; line-height: 1;
+  color: color-mix(in srgb, var(--c) 70%, var(--vscode-foreground)); background: color-mix(in srgb, var(--c) 15%, transparent); border: 1px solid color-mix(in srgb, var(--c) 32%, transparent); }
+.av svg.icon { width: 18px; height: 18px; }
+/* ui.css has a .big of its own (a row with padding): none of that here, or what the square holds is pushed out of its middle */
+.av.big { width: 44px; height: 44px; padding: 0; border-radius: 11px; font-size: 1.4em; }
+.av.big svg.icon { width: 22px; height: 22px; }
+/* the icon of an app stands among logos: it has the size of a logo, not of the icon of a command */
+.av.app svg.icon { width: 22px; height: 22px; }
+.av.app.big svg.icon { width: 27px; height: 27px; }
+/* The logo of an app, on a plain plate in the color of the page: a brand color is told from that in the dark and in the light
+   theme alike. A logo has its brand color only where the extension's list gives it one (as the fill of its outline, which a
+   style here outranks); every other logo, and every logo in a high-contrast theme, has the color of the text. In a high-contrast
+   theme every square, of a logo, an icon or a letter, has the contrast border and what it holds has the color of the text. */
+.av.logo { color: var(--vscode-foreground); background: var(--vscode-editor-background); border: 1px solid color-mix(in srgb, var(--vscode-foreground) 20%, transparent); }
+.av svg.logo { width: 22px; height: 22px; fill: currentColor; display: block; }
+.av.big svg.logo { width: 27px; height: 27px; }
+.vscode-high-contrast .av.logo path, .vscode-high-contrast-light .av.logo path { fill: currentColor; }
+.vscode-high-contrast .av, .vscode-high-contrast-light .av { color: var(--vscode-foreground); border-color: var(--vscode-contrastBorder, var(--vscode-foreground)); }
+@media (forced-colors: active) {
+  .av.logo path { fill: currentColor; }
+}
+/* A logo that is a picture (the project's own file, with its own colors) cannot take the color of the text. It gets the plate
+   it needs instead: white in every theme for a logo with dark parts (p-light), dark in every theme for a light one (p-dark),
+   or, for a logo that reads on both, the plate every other logo has (p-theme: no background of its own). The picture fills the
+   same square as an outline and keeps its proportions. In a high-contrast theme the plate stays and has the contrast border (above).
+   color-scheme: an SVG file may restyle itself for dark surroundings (jq's does). It is told what its plate is, never what the
+   system is: light on a white plate, dark on a dark one, and on the plate of the theme what the theme is (the editor puts
+   vscode-dark on the body in a dark theme, vscode-high-contrast in the dark high-contrast one). */
+.av.logo.pic { forced-color-adjust: none; }
+.av.logo.p-light { background: #ffffff; }
+.av.logo.p-dark { background: #1f1f1f; }
+.av img.logo { width: 22px; height: 22px; object-fit: contain; display: block; color-scheme: light; -webkit-user-drag: none; }
+.av.big img.logo { width: 27px; height: 27px; }
+.av.logo.p-dark img.logo, .vscode-dark .av.logo.p-theme img.logo, .vscode-high-contrast:not(.vscode-high-contrast-light) .av.logo.p-theme img.logo { color-scheme: dark; }
+
+/* the card of the one that is picked */
+.dcard { margin: 0; }
+.dhead { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.dhead h2 { margin: 0; font-size: 1.2em; overflow-wrap: anywhere; }
+.dhead .x { flex: 0 0 auto; align-self: flex-start; width: 26px; height: 26px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); padding: 0; }
+.dhead .x:hover { background: var(--hover); color: var(--vscode-foreground); }
+.dhead .x:focus-visible, .way:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
+.dcard .stack > p { margin: 0 0 10px; }
+.dcard .stack > p.tight { margin-top: 6px; }
+.dcard .stack > :last-child { margin-bottom: 0; }
+.dcard .where { margin: 16px 0 7px; }
+.dcard .links { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.dcard .tags { display: flex; flex-wrap: wrap; gap: 5px; margin: 0 0 10px; }
+.dcard .note { margin: 0 0 10px; }
+.dcard pre.cmd { margin: 0; }
+.dcard .acts { margin-top: 14px; gap: 8px; }
+.dcard .acts.more { margin-top: 8px; }
+.ways { display: grid; gap: 6px; margin: 0 0 10px; }
+.way { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; border: 1px solid var(--line); border-radius: 7px; background: transparent; color: var(--vscode-foreground); padding: 7px 11px; }
+.way:hover { background: var(--hover); }
+.way[aria-checked="true"] { border-color: var(--vscode-focusBorder); box-shadow: 0 0 0 1px var(--vscode-focusBorder) inset; }
+.way .tick { flex: 0 0 auto; width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--muted); position: relative; }
+.way[aria-checked="true"] .tick { border-color: var(--accent); }
+.way[aria-checked="true"] .tick::after { content: ''; position: absolute; inset: 3px; border-radius: 50%; background: var(--accent); }
+.dcard .wayname { font-weight: 600; margin-bottom: 8px; }
+.tlabel { margin: 10px 0 4px; font-weight: 600; font-size: .92em; }
+.tlabel.where { font-size: .78em; }
+.tlabel .link { text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 1.18em; }
+
+.mfoot { margin-top: 26px; padding: 14px 0 18px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: center; color: var(--muted); font-size: .92em; }
+.mfoot .line { gap: 6px; }
+.mfoot .src { margin-top: 4px; }
+
+/* ================================================================ narrow pages */
+@media (max-width: 900px) {
+  /* the card takes the place of the tiles */
+  .mbody.split { grid-template-columns: minmax(0, 1fr); }
+  .mbody.split .mlist, .market.open .picks { display: none; }
+  .mdetail { position: static; max-height: none; overflow: visible; margin-top: 4px; }
+  .mdetail .back { display: inline-block; }
+}
+@media (max-width: 760px) {
+  /* the list or the editor, one at a time */
+  .sp { grid-template-columns: minmax(0, 1fr); }
+  .sp.show-editor .sp-list, .sp.show-list > .main { display: none; }
+  .sp-list { position: static; height: auto; min-height: 100vh; border-right: 0; }
+  .sp .back { display: inline-block; }
+}
+@media (max-width: 640px) {
+  .market { padding: 14px 14px 0; }
+  .mhead { gap: 10px; }
+  .mband { gap: 10px; padding-right: 14px; }
+  .mband .txt { padding: 10px 0; }
+  .mbar .search { flex-basis: 100%; order: 3; }
+  .mbar .aim { flex: 1 1 auto; }
+  .mbar .aim select { max-width: none; flex: 1 1 auto; }
+  .thint { flex-wrap: wrap; gap: 4px 14px; }
+}
+/* a narrow page: the band takes the whole width, so its text keeps its room; My Scripts stands under it, at the right */
+@media (max-width: 520px) {
+  .mhead { flex-wrap: wrap; justify-content: flex-end; }
+  .mband { flex-basis: 100%; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mtile, .srow, .way, .pick, .tabs [role="tab"] { transition: background .12s, border-color .12s; }
+}

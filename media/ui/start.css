@@ -54,13 +54,15 @@ button.stat:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .c-green { --c: var(--vscode-charts-green, #3fb950); } .c-blue { --c: var(--vscode-charts-blue, #1f6feb); } .c-purple { --c: var(--vscode-charts-purple, #a371f7); }
 
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 9px; }
+/* --tile is the color of the tile as it is now; its small buttons stand on a strip of the same color.
+   The tile is a container, so those buttons can show their names where it is wide enough. */
 .tile { position: relative; display: flex; align-items: flex-start; gap: 10px; text-align: left; width: 100%; padding: 10px 12px 10px 14px; border-radius: 9px;
-  border: 1px solid var(--line); background: var(--card); color: var(--vscode-foreground); overflow: hidden; }
-.tile:hover { background: var(--hover); border-color: var(--vscode-focusBorder); }
+  --tile: var(--card); border: 1px solid var(--line); background: var(--tile); color: var(--vscode-foreground); overflow: hidden; container-type: inline-size; }
+.tile:hover { --tile: var(--hover); border-color: var(--vscode-focusBorder); }
 .tile:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 1px; }
 /* a host with a color of its own: the whole tile is tinted in it */
-.tile[class*="c-"] { background: color-mix(in srgb, var(--c) 10%, var(--card)); border-color: color-mix(in srgb, var(--c) 50%, transparent); }
-.tile[class*="c-"]:hover { background: color-mix(in srgb, var(--c) 18%, var(--card)); border-color: var(--c); }
+.tile[class*="c-"] { --tile: color-mix(in srgb, var(--c) 10%, var(--card)); border-color: color-mix(in srgb, var(--c) 50%, transparent); }
+.tile[class*="c-"]:hover { --tile: color-mix(in srgb, var(--c) 18%, var(--card)); border-color: var(--c); }
 .tile .dot { margin-top: 7px; }
 .tile .dot.up { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent); }
 .tile .dot.down { background: var(--bad); }
@@ -72,17 +74,34 @@ button.stat:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .tile mark { background: var(--vscode-editor-findMatchHighlightBackground, rgba(234,92,0,.33)); color: inherit; border-radius: 2px; }
 .chips { display: block; }
 .chip { display: inline-block; font-size: .78em; padding: 0 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); margin: 4px 4px 0 0; }
+/* what the server runs: filled instead of outlined, so it does not read as one of the tags */
+.chip.os { border-color: transparent; background: color-mix(in srgb, var(--muted) 16%, transparent); }
 /* just used: the host is being opened */
 .tile.busy { border-color: var(--accent); }
 .tile.busy::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--accent); transform-origin: left; }
 
-/* the other ways to connect, the star and the pencil: on hover or keyboard focus */
-.acts { position: absolute; right: 6px; top: 6px; display: none; gap: 4px; }
+/* The other ways to connect, the scripts, the star and the pencil: on hover or keyboard focus. They stand in the
+   bottom corner, on a strip in the color of the tile that fades in from the left: over the end of the last line,
+   so the name of the host is never covered. */
+.acts { position: absolute; right: 0; bottom: 0; z-index: 1; display: none; align-items: center; gap: 3px; padding: 0 6px 6px 24px; }
+/* the strip is a layer of its own behind the buttons, so its fading edge does not cut into the focus ring of a button */
+.acts::before { content: ''; position: absolute; inset: 0; z-index: -1;
+  background: linear-gradient(var(--tile, transparent), var(--tile, transparent)), var(--vscode-editor-background);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 18px); mask-image: linear-gradient(90deg, transparent, #000 18px); }
 .tile:hover .acts, .tile:focus-visible .acts, .tile:focus-within .acts { display: flex; }
-.act { font-size: .8em; padding: 1px 8px; border-radius: 5px; border: 1px solid var(--line); background: var(--vscode-editor-background); color: var(--vscode-foreground); cursor: pointer; white-space: nowrap; }
+.act { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 4px; border-radius: 5px; border: 1px solid var(--line);
+  background: var(--vscode-editor-background); color: var(--vscode-foreground); cursor: pointer; white-space: nowrap; font-size: .8em; line-height: 1; }
+.act svg { display: block; flex: 0 0 auto; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
 .act:hover { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
-.act.icon { padding: 1px 6px; }
-.act.icon.on { color: var(--warn); }
+.act.on { color: var(--warn); }
+.act.on svg { fill: currentColor; }
+.act.on:hover { color: var(--accent-fg); }
+.act:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 1px; }
+/* the name of a way to connect, next to its drawing: only in a tile with room for it */
+.act .l { display: none; }
+@container (min-width: 420px) {
+  .act .l { display: inline; padding-right: 3px; }
+}
 
 /* compact: one line per host */
 .home.compact .tiles { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 5px; }
@@ -92,7 +111,11 @@ button.stat:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .home.compact .tile .a { flex: 0 1 auto; }
 .home.compact .tile .d { flex: 1 1 0; }
 .home.compact .chips { display: none; }
-.home.compact .acts { top: 3px; }
+/* of the chips only the system stays, at the end of the line */
+.home.compact .chips.sys { display: block; flex: 0 0 auto; }
+.home.compact .chips.sys .chip { display: none; margin: 0; }
+.home.compact .chips.sys .chip.os { display: inline-block; max-width: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.home.compact .acts { top: 0; padding-top: 0; padding-bottom: 0; }
 .home.compact .sec { margin-top: 12px; }
 
 .empty { text-align: center; padding: 10px 0 0; }
