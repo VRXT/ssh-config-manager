@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.1
 
 0.9.0 was never published: its release stopped at a test that failed on the build machine. This is
 the first version with everything listed under 0.9.0 below.
