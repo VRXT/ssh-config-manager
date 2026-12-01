@@ -21,6 +21,7 @@ import { folderProblem, sshInFolder } from './remote';
 import { findRemoteProvider, suggestedProvider } from './remoteProvider';
 import { osLabel } from './osProbe';
 import { appliesTo } from './scriptEngine';
+import { colorFolder, deleteFolder, newFolder, renameFolder } from './scriptFolderActions';
 import { ScriptPanels } from './scriptPanels';
 import { ScriptsController } from './scriptsController';
 import { LocalSettings } from './localSettings';
@@ -31,11 +32,14 @@ import { SCRIPTS_VIEW_ID, ScriptNode, createScriptsView } from './scriptsTree';
 import { SCRIPT_LOCATIONS, Script, ScriptLocation } from './scriptTypes';
 import { SearchViewProvider } from './searchView';
 import { DotStatus, Theme, folderStatus, statusIconName, statusIconSvg } from './statusIcon';
-import { opensOnStartup } from './startModel';
+import { NEWS_KEY, NEWS_VERSION, feedbackUrl, newsToShow, opensOnStartup, systemName } from './startModel';
 import { StartPage } from './startPage';
 import { Store, collapseHome, expandHome } from './store';
 import { SyncController } from './syncController';
 import { COLORS, HOST_ROW_CLICK, HostNode, HostTree, ICONS, Node, RowNode, autoIcon, esc, hostDetail, hostSummary, isFav } from './tree';
+
+/** Set by the window that opened the setup of a first start, so that another window that starts with it does not open it too. */
+const WIZARD_OPENED_KEY = 'wizard.opened';
 
 export function activate(context: vscode.ExtensionContext): { activationMs: number } {
   const started = Date.now();
@@ -457,6 +461,23 @@ export function activate(context: vscode.ExtensionContext): { activationMs: numb
   const regPlain = (id: string, fn: (...args: any[]) => unknown) => context.subscriptions.push(vscode.commands.registerCommand(id, fn));
 
   regPlain('sshManager.showLog', () => output.show(true));
+  // Feedback: a new issue in the extension's GitHub repository, opened in the browser. Only the versions and the kind of
+  // system are filled in, so nothing about the user's hosts leaves the computer unless they write it there themselves.
+  regPlain('sshManager.feedback', async () => {
+    const issues = 'https://github.com/VRXT/ssh-config-manager/issues';
+    const about = `SSH Config Manager ${context.extension.packageJSON.version} · ${vscode.env.appName} ${vscode.version} · ${systemName(process.platform)}`;
+    const picked = await vscode.window.showQuickPick(
+      [
+        { label: '$(bug) Report a Problem', detail: 'Something does not work as it should', url: feedbackUrl(issues, 'bug', about) },
+        { label: '$(lightbulb) Suggest an Idea', detail: 'A feature, an app or a prompt you would like to see', url: feedbackUrl(issues, 'idea', about) },
+        { label: '$(github) See What Others Reported', detail: 'The list of open issues', url: issues },
+      ],
+      { title: 'Send Feedback', placeHolder: 'It opens GitHub in your browser. You need a GitHub account to write there.' },
+    );
+    if (picked) {
+      await vscode.env.openExternal(vscode.Uri.parse(picked.url, true));
+    }
+  });
   reg('sshManager.refresh', () => {
     store.reload();
     void health.check();
@@ -546,6 +567,7 @@ export function activate(context: vscode.ExtensionContext): { activationMs: numb
   regPlain('sshManager.settings', () => panels.showSettings());
   regPlain('sshManager.shortcuts', () => panels.showSettings('shortcuts'));
   regPlain('sshManager.wizard', () => panels.showWizard(true));
+  regPlain('sshManager.whatsNew', () => panels.showWizard(true, 'update'));
   regPlain('sshManager.walkthrough', () =>
     vscode.commands.executeCommand('workbench.action.openWalkthrough', `${context.extension.id}#sshManager.gettingStarted`, false));
 
@@ -1455,7 +1477,7 @@ export function activate(context: vscode.ExtensionContext): { activationMs: numb
   // the pages. A button in a view's title hands over the row that has the focus there: only a folder of the Scripts list is of use
   regPlain('sshManager.scriptsPage', () => scriptPanels.showScripts());
   regPlain('sshManager.newScript', (node?: unknown) => {
-    const folder = !!node && (node as ScriptNode).type === 'folder' ? String((node as { name?: unknown }).name ?? '') : '';
+    const folder = !!node && (node as ScriptNode).type === 'folder' ? String((node as { path?: unknown }).path ?? '') : '';
     scriptPanels.showScripts({ create: folder ? { folder } : {} });
   });
   regPlain('sshManager.market', () => {
@@ -1760,6 +1782,36 @@ export function activate(context: vscode.ExtensionContext): { activationMs: numb
   onScript('sshManager.scriptFavorite', s => scripts.setFavorite(s.id, !s.fav));
   onScript('sshManager.scriptDelete', s => scripts.remove(s.id));
 
+  // the folders of the Scripts list
+  type FolderRow = Extract<ScriptNode, { type: 'folder' }>;
+  const isFolderRow = (n: unknown): n is FolderRow => !!n && (n as FolderRow).type === 'folder' && typeof (n as FolderRow).path === 'string';
+  /** The folder a command is for: the row it was run on, else the row selected in the Scripts list, else a pick. */
+  const pickFolder = async (node: unknown): Promise<string | undefined> => {
+    const row = [node, scriptsView.view.selection[0]].find(isFolderRow);
+    if (row) {
+      return row.path;
+    }
+    const all = scripts.folders();
+    if (!all.length) {
+      vscode.window.showInformationMessage('There are no folders yet.');
+      return undefined;
+    }
+    return vscode.window.showQuickPick(all, { placeHolder: 'Select a folder' });
+  };
+  const onFolder = (id: string, fn: (path: string) => unknown) =>
+    regPlain(id, async (node?: unknown) => {
+      const path = await pickFolder(node);
+      if (path) {
+        await fn(path);
+      }
+    });
+  // the button above the list makes a folder at the top, whatever row has the focus: "New Subfolder…" is on a folder's own menu
+  regPlain('sshManager.newScriptFolder', () => newFolder(scripts));
+  onFolder('sshManager.scriptFolderNewSub', path => newFolder(scripts, path));
+  onFolder('sshManager.scriptFolderRename', path => renameFolder(scripts, path));
+  onFolder('sshManager.scriptFolderColor', path => colorFolder(scripts, path));
+  onFolder('sshManager.scriptFolderDelete', path => deleteFolder(scripts, path));
+
   // the home page, when this window is one it should open in (see `sshManager.startPage.open`)
   const firstRun = !context.globalState.get<boolean>('wizard.shown');
   // files that are open in this window (not the Welcome page, settings or other panels)
@@ -1775,7 +1827,39 @@ export function activate(context: vscode.ExtensionContext): { activationMs: numb
   // first run on this computer: the setup wizard, once (it can be reopened from the ⋯ menu)
   if (!context.globalState.get<boolean>('wizard.shown')) {
     void context.globalState.update('wizard.shown', true);
-    setTimeout(() => panels.showWizard(), 800);
+    // the setup shows everything this version has: there is nothing new to tell afterwards
+    void context.globalState.update(NEWS_KEY, NEWS_VERSION);
+    // When several windows start for the first time at the same moment, only the one the user is looking at opens the
+    // setup. A window that is not looked at waits until it is, and opens it only if no window has by then.
+    const open = () => {
+      if (!context.globalState.get<boolean>(WIZARD_OPENED_KEY)) {
+        void context.globalState.update(WIZARD_OPENED_KEY, true);
+        panels.showWizard();
+      }
+    };
+    setTimeout(() => {
+      if (vscode.window.state.focused) {
+        open();
+        return;
+      }
+      const sub = vscode.window.onDidChangeWindowState(state => {
+        if (state.focused) {
+          sub.dispose();
+          open();
+        }
+      });
+      context.subscriptions.push(sub);
+    }, 800);
+  } else if (newsToShow(context.globalState.get<unknown>(NEWS_KEY))) {
+    // The first start after an update that brought new features: the tour of them, once (it is "SSH Manager: What's New"
+    // afterwards). When several windows come back at the same moment, only the one the user is looking at shows it: the
+    // others leave it alone, and it is noted as shown only where it was, so a window that is closed at once does not use it up.
+    setTimeout(() => {
+      if (vscode.window.state.focused && newsToShow(context.globalState.get<unknown>(NEWS_KEY))) {
+        void context.globalState.update(NEWS_KEY, NEWS_VERSION);
+        panels.showWizard(true, 'update');
+      }
+    }, 800);
   }
 
   // how long starting up took, for the tests that keep it small

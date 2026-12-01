@@ -17,7 +17,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { ago } from './backups';
 import {
-  APP_LOGOS, COMMAND_ICON_SHAPES, MergedCatalog, TaggedApp, TaggedCommand, appIcon, appLogoKey, commandIcon, commandScript, findApp, findCommand, flagLabel, flagWarnings,
+  APP_LOGOS, COMMAND_ICON_SHAPES, MergedCatalog, PROMPT_RULES, TaggedApp, TaggedCommand, appIcon, appLogoKey, commandIcon, commandScript, findApp, findCommand, flagLabel, flagWarnings,
   logoPath, logoPictureOk, recipeScript, recipeWarnings, recipesFor, runtimeInstallScript, whyNoRecipe,
 } from './catalog';
 import { CatalogService } from './catalogService';
@@ -25,7 +25,7 @@ import { ICON_SHAPES } from './iconShapes';
 import { MANUAL_SYSTEMS, decodeOs, osLabel } from './osProbe';
 import { BUILTIN_PLACEHOLDERS, RUNTIME_KEY, VARIANT_KEYS, VARIANT_LABELS, appliesTo, effectiveRunMode, findPlaceholders, resolveBody } from './scriptEngine';
 import { ScriptsController } from './scriptsController';
-import { cleanScript, newScriptId, scriptBytes, scriptRefusal } from './scriptsModel';
+import { FOLDER_DEPTH, FOLDER_MAX, cleanScript, newScriptId, scriptBytes, scriptRefusal } from './scriptsModel';
 import { INIT_KEYS, OS_FAMILIES, OsInfo, Script } from './scriptTypes';
 import { Host, connectName } from './sshConfig';
 import { Store, collapseHome } from './store';
@@ -366,6 +366,8 @@ export class ScriptPanels implements vscode.Disposable {
     return {
       scripts: scripts.scripts(),
       folders: scripts.folders(),
+      // every folder with its place and its color, for the list on the left
+      folderList: scripts.folderTree().all.map(f => ({ path: f.path, name: f.name, depth: f.depth, color: f.color ?? '' })),
       problem: scripts.problem() ?? '',
       file: collapseHome(scripts.filePath()),
       // the same path in full, for the tooltip
@@ -378,8 +380,8 @@ export class ScriptPanels implements vscode.Disposable {
       // what a script that makes no choice of its own does with the setting as it is now
       runDefault: effectiveRunMode({} as Script, scripts.runSetting()),
       detect: scripts.detectMode() !== 'off',
-      // the longest a name, a description and a folder can be: longer text would be cut when it is saved
-      limits: { name: 80, description: 200, folder: 60 },
+      // the longest a name, a description and a folder's path can be: longer text would be cut when it is saved
+      limits: { name: 80, description: 200, folder: FOLDER_DEPTH * (FOLDER_MAX + 1) - 1 },
       mac: process.platform === 'darwin',
       // what does not change while the page lives is sent once, when it loads
       ...(first ? { icons: iconData(), art: pageArt(webview, this.context.extensionUri, 'scripts-page'), drafts: this.readDrafts() } : {}),
@@ -708,8 +710,10 @@ export class ScriptPanels implements vscode.Disposable {
         root: cmd.needsRoot,
         danger: cmd.danger,
         from: from(cmd),
+        // a prompt for an AI assistant: the page lists these in a tab of their own
+        prompt: cmd.prompt !== undefined,
         ok: !os || appliesTo(commandScript(cmd, cmd.source), os),
-        hay: [cmd.title, cmd.id, cmd.description, packs.get(cmd.pack) ?? '', (cmd.requires ?? []).join(' '), cmd.cmd ?? '', Object.values(cmd.variants ?? {}).join('\n')].join('\n').toLowerCase(),
+        hay: [cmd.title, cmd.id, cmd.description, packs.get(cmd.pack) ?? '', (cmd.requires ?? []).join(' '), cmd.prompt ?? cmd.cmd ?? '', Object.values(cmd.variants ?? {}).join('\n')].join('\n').toLowerCase(),
       })),
       categories: merged.categories,
       packs: merged.packs,
@@ -842,6 +846,9 @@ export class ScriptPanels implements vscode.Disposable {
       texts,
       why: texts.length ? '' : os ? `This command is not available for ${osLabel(os)}.` : 'This command has no text.',
       asks: findPlaceholders(script, texts.map(t => t.text).join('\n')).map(p => ({ label: p.label?.trim() || p.name, default: p.default ?? '' })),
+      // for a prompt: its words, and the rules the extension adds to every one
+      prompt: cmd.prompt ?? '',
+      rules: cmd.prompt !== undefined ? PROMPT_RULES : '',
     };
   }
 
@@ -850,6 +857,10 @@ export class ScriptPanels implements vscode.Disposable {
     const id = text(msg.id);
     if (msg.kind === 'command') {
       const cmd = findCommand(merged, id);
+      if (cmd?.prompt !== undefined && msg.prompt === true) {
+        // Copy Prompt: the words with the rules, as the assistant gets them
+        return `${cmd.prompt}\n\n${PROMPT_RULES}`;
+      }
       const texts = cmd ? this.commandTexts(cmd, this.resolve(this.aim).os) : [];
       return (texts.find(t => t.key === msg.key) ?? texts[0])?.text;
     }

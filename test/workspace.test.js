@@ -489,7 +489,8 @@ test('scripts and the market: the manifest offers the choices the code knows, an
   // commands that need a row of the Scripts list are not offered in the Command Palette
   const hidden = new Set(contributes.menus.commandPalette.filter(m => m.when === 'false').map(m => m.command));
   const rowOnly = [...commands].filter(id => /^sshManager\.script[A-Z]/.test(id));
-  assert.strictEqual(rowOnly.length, 8);
+  // (eight for a script, four for a folder)
+  assert.strictEqual(rowOnly.length, 12);
   for (const id of rowOnly) {
     assert.ok(hidden.has(id), id);
   }
@@ -678,7 +679,8 @@ test('the bolt on a host opens a menu in the Hosts panel, and a host that shows 
   assert.doesNotMatch(bolt, /same entries/);
   // the changelog: what is new is the bolt's menu and the rows
   const news = read('CHANGELOG.md');
-  const unreleased = news.slice(news.indexOf('## Unreleased'), news.indexOf('## ', news.indexOf('## Unreleased') + 5));
+  // the section on top: "Unreleased" while it is worked on, the version once `npm version` has stamped it
+  const unreleased = news.slice(news.indexOf('## '), news.indexOf('## ', news.indexOf('## ') + 5));
   assert.ok(unreleased.includes("Press the new bolt on a host's row and choose **Show Scripts Here**"));
   assert.ok(unreleased.includes('appear as rows under the host, and a click runs one'));
 });
@@ -908,7 +910,7 @@ test('scripts: asking before typing is a switch of its own, named the same in th
   assert.ok(readme.includes('| `sshManager.scripts.askBeforeTyping` | `true` | Ask before a script is typed into a terminal that was not opened to a host from here or whose session has ended, or typed packed into one line.'));
   assert.ok(readme.includes('`scripts.click`, `scripts.askBeforeTyping`, `scripts.confirm`, `scripts.detectSystem`, `market.updates` and `market.catalogs` only count in your user settings'));
   const unreleased = read('CHANGELOG.md').split(/^## /m)[1];
-  assert.match(unreleased, /^Unreleased/);
+  assert.match(unreleased, /^(Unreleased|0\.9\.0)/, 'the section these changes came in: Unreleased until npm version stamped it');
   assert.ok(unreleased.includes("**Don't Ask Again**") && unreleased.includes('`sshManager.scripts.askBeforeTyping`'));
 });
 
@@ -1232,7 +1234,9 @@ test('the setup wizard has a step for Scripts and one for the Market, and every 
   const settings = read('media/ui/settings.js');
   // the steps in order: the two new ones after the home page and before the shortcuts
   const steps = [...wizard.matchAll(/^  \{ label: '([^']+)', art: '([^']+)'/gm)].map(m => [m[1], m[2]]);
-  assert.deepStrictEqual(steps.map(x => x[0]), ['Welcome', 'Folders', 'Remote-SSH list', 'Backups', 'Sync', 'SSH keys', 'Home page', 'Scripts', 'Market', 'Shortcuts', 'All set']);
+  assert.deepStrictEqual(steps.map(x => x[0]), ['Welcome', 'Folders', 'Remote-SSH list', 'Backups', 'Sync', 'SSH keys', 'Home page', 'Scripts', 'Market', 'AI Prompts', 'Script folders', 'Shortcuts', 'All set',
+    // and the two steps only the tour of an update has: its first and its last
+    'What’s new', 'Done']);
   assert.deepStrictEqual(steps.filter(x => ['Scripts', 'Market'].includes(x[0])).map(x => x[1]), ['scripts', 'market']);
   assert.match(settings, /\{ id: 'scripts', label: 'Scripts & Market', art: 'scripts',/);
   // the place of the list: one piece for both pages, three cards with a picture each, next to the terminal first

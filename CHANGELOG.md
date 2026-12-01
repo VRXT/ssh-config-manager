@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.0
 
 **New**
 
@@ -18,17 +18,17 @@
   without pressing Enter (a script that has to be packed into one line shows its text first). The
   questions before typing have a **Don't Ask Again** button: it types the script and switches them
   off, so a click then puts the script into the active terminal at once and you press Enter
-  yourself. **Settings → Scripts & Market → Ask before typing** (`sshManager.scripts.askBeforeTyping`)
-  switches them back on; running a script asks as before. In a **Remote-SSH window** the shells
-  you open there count as terminals of the host the window is connected to, once a folder or a file
-  of that host is open in the window; a task, a debug session or a terminal on your own computer is
-  asked about. It
-  sits next to the terminal: it is put there once, the first time you open the list, connect to a
-  host in a terminal, or run a script, and a message says so. It can also sit in a tab of its own in the bottom panel or in the
-  SSH side bar (**Move Scripts Panel…**). Next to the terminal, the terminal's own buttons for a new
-  terminal and for splitting show only while the pointer or the cursor is in the terminal; the
-  Terminal menu and the keyboard shortcuts always work. Moving the list uses a command that other editors built on VS Code may not have: there the
-  list stays in its own tab, and you can drag it
+  yourself. **Settings → Scripts & Market → Ask before typing**
+  (`sshManager.scripts.askBeforeTyping`) switches them back on; running a script asks as before. In
+  a **Remote-SSH window** the shells you open there count as terminals of the host the window is
+  connected to, once a folder or a file of that host is open in the window; a task, a debug session
+  or a terminal on your own computer is asked about. It sits next to the terminal: it is put there
+  once, the first time you open the list, connect to a host in a terminal, or run a script, and a
+  message says so. It can also sit in a tab of its own in the bottom panel or in the SSH side bar
+  (**Move Scripts Panel…**). Next to the terminal, the terminal's own buttons for a new terminal and
+  for splitting show only while the pointer or the cursor is in the terminal; the Terminal menu and
+  the keyboard shortcuts always work. Moving the list uses a command that other editors built on VS
+  Code may not have: there the list stays in its own tab, and you can drag it
 - A script with a text of its own for Linux, macOS or another system is typed into a terminal of
   this computer as plain text, the one for this computer: `ifconfig`, not a packed line. That is
   done when the terminal's own shell stands at its prompt (macOS, Linux and the BSDs). With
@@ -40,41 +40,87 @@
   background that only reads and never asks for a password. Right-click a host → **Detect System** or
   **Set System…** to do it yourself. The system is shown in the host's tooltip and on the home page.
   When you point a host at another server, the system that was looked up before is no longer used
-- **Market**: 65 apps to install (Docker, nginx, PostgreSQL, Node.js, Tailscale, …) and over 100
+- **Market**: 80 apps to install (Docker, nginx, PostgreSQL, Node.js, Tailscale, …) and over 100
   ready-made commands for disks, services, logs, Docker, Git and more, each in the form the server's
   system needs. **Install on…**, **Check if Installed**, **Uninstall…**, or **Add to My Scripts** to
-  keep an editable copy
-- **Pictures in the Market**: every app has a picture. 39 of the 65 apps show a logo: 35 from the
+  keep an editable copy. Among the apps are the AI assistants **Claude Code** and **Codex**
+- **AI Prompts** in the Market, a tab of their own: 58 ready-made prompts for an AI assistant on the
+  server, in ten groups (health check, network, performance and tuning, security review, logs,
+  Docker, web servers, databases, disk and backups, code and deploys). **Run on…** starts Claude
+  Code on the server, or Codex when Claude Code is not there, and gives it the prompt; **Add to My
+  Scripts** and **Copy Prompt** are there too. Every prompt ends with the same rules, which a
+  catalog cannot leave out: only read and report, change nothing, print no passwords or keys, and
+  ask before any fix. The assistant itself asks before it runs a command that is more than
+  reading. What it reads on the server is sent to Anthropic or OpenAI, and the card of every prompt
+  says so
+- **What's New**: the first time the editor starts after this update, a short tour opens by itself,
+  once: only the steps that are new (Scripts, Market, AI Prompts, script folders), each with a
+  button to try it. It is **SSH Manager: What's New** afterwards, also in the ⋯ menu of the Hosts
+  panel and under Settings → Setup & help. Someone who installs the extension for the first time
+  gets the setup wizard instead, which now has the steps **AI Prompts** and **Script folders** too
+- **Home page**: a checkbox under the numbers, **Open this page when a window has no folder or
+  connection open**. It is the setting "When it opens" in one click: ticked, the page opens by
+  itself in an empty window; not ticked, only when you ask for it. A choice of "every window" made
+  in the settings stays as it is
+- **Home page**: a **quote of the day** under the banner, a line from Developer Excuses or
+  Programming Excuses. **Settings → Home page → Quote of the day** (`sshManager.startPage.quote`)
+  picks one of the two, a random one of them, or switches it off. Your editor never contacts the
+  two sites: the extension's repository on GitHub collects one line from each twice a day, and the
+  page reads that one small file from GitHub, over https, at most once a day. Switched off, nothing
+  is asked for. Until that file was read for the first time, and on a day it cannot be read, the
+  page shows one of a few lines of the extension's own
+- **Send Feedback…** (Command Palette, the ⋯ menu of the Hosts panel, and Settings → Setup & help):
+  opens a new issue on GitHub in your browser, to report a problem or suggest an idea. Only the
+  versions of the extension and the editor and the kind of system are filled in
+- **Folders for your scripts** can be inside other folders, up to four levels: write `Network/DNS`
+  in a script's Folder box, or make the folders in the Scripts list. The list has a **New Folder**
+  button, and a folder's right-click menu has **New Subfolder…**, **Rename Folder…**, **Set Folder
+  Color…** and **Delete Folder…**. A folder can be empty, and can have one of eight colors: the
+  color shows on its icon in the list and as a dot in the Scripts page. Drag scripts (several at
+  once) onto a folder to move them, or onto the empty part of the list to take them out; drag a
+  folder onto another folder to put it inside. Renaming or moving a folder takes its folders and
+  scripts along. Deleting a folder never deletes a script: it asks first, and the scripts move to
+  the folder it was in. The number next to a folder counts the scripts in its subfolders too.
+  Folders and their colors are kept in the scripts file and sync like scripts do, and **Export
+  Scripts…** and **Import Scripts…** carry them too. Deleting the last script of a folder leaves the
+  folder. A folder name you already had with a `/` in it now reads as two levels
+- The line "Open a terminal to a host, or pick one when you run a script" above the Scripts list
+  is gone
+- **Pictures in the Market**: every app has a picture. 39 of the 80 apps show a logo: 35 from the
   free Simple Icons set and 4 that are the project's own, taken from a repository of the project or
-  of its maker under the open licence there. The other 26 show an outline icon that says what the
-  tool does. An app of a catalog you added never shows a logo. Every ready-made command has an icon of its own. The Scripts page
-  and the Market have their own illustration
+  of its maker under the open licence there. The other 41 show an outline icon that says what the
+  tool does. An app of a catalog you added never shows a logo. Every ready-made command has an icon
+  of its own. The Scripts page and the Market have their own illustration
 - The command is **shown before it runs**: the first time on a host, every time for installing or
-  removing an app, and every time for a destructive one. You can switch that off for your own scripts,
-  not for the Market. Entries that download a script, add a software source, change the firewall or
-  could lock you out of SSH say so in plain words
+  removing an app, and every time for a destructive one. You can switch that off for your own
+  scripts, not for the Market. Entries that download a script, add a software source, change the
+  firewall or could lock you out of SSH say so in plain words
 - The Market catalog **updates itself**: one small file from the extension's GitHub repository, at
   most once a day, when you open the Market or a host's list of apps. It can be switched off, and you
   can add **catalogs of your own** (a file or an https address); their entries are marked as not
   checked and are shown before every run, and a copy you save from one is shown again before its
   first run on a host. Showing a host's scripts (**Show Scripts Here**, or its **Run Script…** list)
   never fetches a catalog
-- The **setup wizard** has two new steps, **Scripts** and **Market**: where the Scripts list sits
-  (three pictures to choose from), which buttons a host shows, and whether the catalog updates itself
+- The **setup wizard** has four new steps. **Scripts** and **Market**: where the Scripts list sits
+  (three pictures to choose from), which buttons a host shows, and whether the catalog updates
+  itself. **AI Prompts**: what a prompt does, what it may not do, and where to install an
+  assistant. **Script folders**: folders inside folders, colors, and drag and drop. Its last step
+  has a **Send Feedback…** button
 - **Settings → Scripts & Market** for all of it, also as `sshManager.scripts.*` and
   `sshManager.market.*` settings. The ones that decide when you are asked first, what a click does,
   whether a server's system is looked up, and where catalogs come from are read from your user
   settings only: a folder you open cannot change them
-- Your scripts are kept in `ssh-config-scripts.json` next to the SSH config, so they follow the config
-  to your other computers when sync is set up; a change made in another window or on another computer
-  is picked up by itself. When the config moves to a place that has scripts of its own, you are asked
-  before the two lists are merged, and you are asked before scripts are brought over when the window
-  did not see the place change. **Export Scripts…** and **Import Scripts…** move them by hand
-- The pages are now named **SCM …**: SCM Home, SCM Scripts, SCM Market, SCM Setup and SCM Settings, and
-  the tab of a host's edit form starts with **SCM:**. The tab of the Scripts list in the bottom panel is SCM Scripts too.
-  SCM is short for SSH Config Manager. Before, the tabs were named SSH Home, SSH Manager Setup,
-  SSH Manager Settings and "SSH: name". The commands keep their names: they are still found under
-  **SSH Manager:** in the Command Palette
+- Your scripts are kept in `ssh-config-scripts.json` next to the SSH config, so they follow the
+  config to your other computers when sync is set up; a change made in another window or on another
+  computer is picked up by itself. When the config moves to a place that has scripts of its own, you
+  are asked before the two lists are merged, and you are asked before scripts are brought over when
+  the window did not see the place change. **Export Scripts…** and **Import Scripts…** move them by
+  hand
+- The pages are now named **SCM …**: SCM Home, SCM Scripts, SCM Market, SCM Setup and SCM Settings,
+  and the tab of a host's edit form starts with **SCM:**. The tab of the Scripts list in the bottom
+  panel is SCM Scripts too. SCM is short for SSH Config Manager. Before, the tabs were named SSH
+  Home, SSH Manager Setup, SSH Manager Settings and "SSH: name". The commands keep their names: they
+  are still found under **SSH Manager:** in the Command Palette
 - Home page and quick picker: a **Run Script…** button on every host. On the home page the small
   buttons of a host can now be reached with Tab, and Shift+Enter opens its scripts
 - The Market starts with one band in the dark blue of its picture: the picture first, then the title
@@ -137,12 +183,6 @@
   answered, in this window or another one, or when there is nothing left to ask
 - Setting up sync saves its settings in one step, before the link or the Include line is made, and
   takes them back when that fails
-
-**Not tried yet**
-
-- Scripts and the Market were built and tested with macOS and Linux as the computer you work on, and
-  with servers that run a Unix shell. Windows servers (PowerShell over ssh) and Windows as the
-  computer you work on have their own code and tests, but have not been run for real
 
 ## 0.8.3
 

@@ -1,0 +1,64 @@
+name: Quotes
+
+# Refreshes the quote of the day that the SCM Home page shows.
+#
+# Every 12 hours it asks Developer Excuses and Programming Excuses for one line each
+# (scripts/quotes.js) and writes them to quotes.json on the branch "quotes". That branch holds
+# nothing else and always has one commit, so main gets no commits from this and nobody has to pull.
+# The extension reads the file from GitHub over https, at most once a day per computer:
+#   https://raw.githubusercontent.com/VRXT/ssh-config-manager/quotes/quotes.json
+# The editor itself never contacts the two sites.
+#
+# Run it by hand once after adding this file (Actions → Quotes → Run workflow): until then the
+# branch does not exist, and the home page simply shows no quote.
+on:
+  schedule:
+    - cron: '17 */12 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write # push the branch "quotes"
+
+concurrency:
+  group: quotes
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Take the file as it is now
+        run: |
+          mkdir -p "$RUNNER_TEMP/quotes"
+          if git fetch --depth 1 origin quotes 2>/dev/null; then
+            git show FETCH_HEAD:quotes.json > "$RUNNER_TEMP/quotes/quotes.json" || rm -f "$RUNNER_TEMP/quotes/quotes.json"
+            cp "$RUNNER_TEMP/quotes/quotes.json" "$RUNNER_TEMP/quotes/before.json" 2>/dev/null || true
+          fi
+
+      - name: Ask the two sites
+        run: node scripts/quotes.js fetch "$RUNNER_TEMP/quotes/quotes.json"
+
+      - name: Publish to the branch "quotes"
+        run: |
+          if cmp -s "$RUNNER_TEMP/quotes/quotes.json" "$RUNNER_TEMP/quotes/before.json"; then
+            echo "The quotes did not change."
+            exit 0
+          fi
+          work="$RUNNER_TEMP/quotes/branch"
+          mkdir -p "$work"
+          cp "$RUNNER_TEMP/quotes/quotes.json" "$work/quotes.json"
+          cd "$work"
+          git init -q -b quotes
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add quotes.json
+          git commit -q -m "Quotes of the day"
+          git push -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" quotes:quotes
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

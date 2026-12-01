@@ -39,8 +39,8 @@ import {
   sshArgs, terminalProgram,
 } from './scriptEngine';
 import {
-  RecentRun, SCRIPTS_FILE_NAME, ScriptsFileProblem, cleanScript, duplicateScript, emptyScriptsFile, exportScripts, firstLine, groupScripts, importScripts, mergeScriptsFiles,
-  newScriptId, noteRun, offeredFirst, parseScriptsFile, plainLabel, recentScripts, removeScript, scriptFolders, scriptRefusal, scriptsFilePath, serializeScriptsFile,
+  FolderTree, RecentRun, SCRIPTS_FILE_NAME, ScriptsFileProblem, cleanScript, duplicateScript, emptyScriptsFile, exportScripts, firstLine, folderPaths, folderTree, groupScripts, importScripts, mergeScriptsFiles,
+  holdsAnything, newScriptId, noteRun, offeredFirst, parseScriptsFile, plainLabel, recentScripts, removeScript, scriptRefusal, scriptsFilePath, serializeScriptsFile,
   upsertScript, validateScript,
 } from './scriptsModel';
 import {
@@ -669,9 +669,24 @@ export class ScriptsController implements vscode.Disposable {
     return this.file.scripts;
   }
 
-  /** The folders in use, sorted. */
+  /** Every folder there is, also the empty ones, by its whole path (`Network/DNS`), in the order a list shows them. */
   folders(): string[] {
-    return scriptFolders(this.scripts());
+    this.ensure();
+    return folderPaths(this.file);
+  }
+
+  /** The scripts in their folders, the folders inside each other, as the Scripts list draws them. */
+  folderTree(): FolderTree {
+    this.ensure();
+    return folderTree(this.file);
+  }
+
+  /**
+   * One change to the folders: made on the file as it is on disk now, and written. `edit` gives the
+   * new file, or the file it got when there is nothing to do. Returns why it could not be saved.
+   */
+  editFolders(edit: (file: ScriptsFile, now: number) => ScriptsFile): Promise<string | undefined> {
+    return this.change(edit);
   }
 
   /** One of the user's own scripts. */
@@ -900,7 +915,7 @@ export class ScriptsController implements vscode.Disposable {
       }
       return true;
     }
-    if (!old.file.scripts.length && !Object.keys(old.file.deleted ?? {}).length) {
+    if (!holdsAnything(old.file)) {
       return true;
     }
     if (this.damage) {
@@ -949,7 +964,7 @@ export class ScriptsController implements vscode.Disposable {
 
   /** The place this window reads from has scripts of its own (or a note of deleted ones). */
   private holdsScripts(): boolean {
-    return !!this.sig && (this.file.scripts.length > 0 || Object.keys(this.file.deleted ?? {}).length > 0);
+    return !!this.sig && holdsAnything(this.file);
   }
 
   /**
@@ -1072,7 +1087,7 @@ export class ScriptsController implements vscode.Disposable {
     if (!old.sig) {
       return { is: 'unknown', away: true };
     }
-    if (!old.file.scripts.length && !Object.keys(old.file.deleted ?? {}).length) {
+    if (!holdsAnything(old.file)) {
       return { is: 'gone' };
     }
     if (!this.carried(old.file)) {
@@ -1405,9 +1420,20 @@ export class ScriptsController implements vscode.Disposable {
   }
 
   async setFavorite(id: string, on: boolean): Promise<void> {
+    return this.setFavorites([id], on);
+  }
+
+  /** Several scripts at once, in one write: all of them, or none when the file cannot be written. */
+  async setFavorites(ids: readonly string[], on: boolean): Promise<void> {
     const error = await this.change((file, now) => {
-      const s = file.scripts.find(x => x.id === id);
-      return !s || !!s.fav === on ? file : upsertScript(file, { ...s, fav: on ? true : undefined }, now);
+      let next = file;
+      for (const id of new Set(ids)) {
+        const s = next.scripts.find(x => x.id === id);
+        if (s && !!s.fav !== on) {
+          next = upsertScript(next, { ...s, fav: on ? true : undefined }, now);
+        }
+      }
+      return next;
     });
     if (error) {
       void vscode.window.showWarningMessage(error);
@@ -1484,7 +1510,7 @@ export class ScriptsController implements vscode.Disposable {
       return;
     }
     try {
-      fs.writeFileSync(target.fsPath, exportScripts(scripts), { mode: 0o600 });
+      fs.writeFileSync(target.fsPath, exportScripts(scripts, this.file.folders), { mode: 0o600 });
       void vscode.window.showInformationMessage(`Exported ${plural(scripts.length, 'script')} to ${collapseHome(target.fsPath)}.`);
     } catch (e: any) {
       void vscode.window.showErrorMessage(`SSH Config Manager: could not export the scripts: ${e?.message ?? e}`);
@@ -2357,8 +2383,9 @@ export class ScriptsController implements vscode.Disposable {
       if (pid === undefined) {
         return undefined;
       }
-      const r = await this.exec('ps', ['-o', 'pgid=,tpgid=,comm=', '-p', String(pid)], 3000);
-      const shell = r.code === 0 && r.stdout ? shellAtPrompt(r.stdout) : undefined;
+      // one -o for each column: FreeBSD reads a list with commas and "=" as the heading of one column
+      const r = await this.exec('ps', ['-A', '-o', 'pid=', '-o', 'pgid=', '-o', 'tpgid=', '-o', 'comm='], 3000);
+      const shell = r.code === 0 && r.stdout ? shellAtPrompt(r.stdout, pid) : undefined;
       return shell === undefined
         ? undefined
         : { family, distro: '', version: '', pm: 'unknown', pmSupported: false, arch: '', init: '', shell, platform: '' };
@@ -3334,11 +3361,15 @@ export class ScriptsController implements vscode.Disposable {
    * `never`: the user just chose Don't Ask Again for this very click, so nothing more is asked about typing it, and the
    * setting is switched off once it is known that there is something to type.
    */
-  private async pasteInto(target: Target, host: Host | undefined, terminal: vscode.Terminal, asked: Asked, o: { never?: boolean } = {}): Promise<void> {
-    const p = await this.plan(target, host, asked, { detect: true, own: host ? undefined : await this.ownSystem(terminal) });
+  private async pasteInto(target: Target, host: Host | undefined, terminal: vscode.Terminal, asked: Asked, o: { never?: boolean; notOwn?: boolean } = {}): Promise<void> {
+    const own = host || o.notOwn ? undefined : await this.ownSystem(terminal);
+    const p = await this.plan(target, host, asked, { detect: true, own });
     if (!p) {
       return;
     }
+    // the text was picked for this computer's system because the terminal's own shell stood at its prompt: `stillOwn`
+    // asks once more right before the text is typed, since a question may have been open for a while in between
+    const stillOwn = async () => !own || p.os !== own || !!(await this.ownSystem(terminal));
     // The shell that reads the line: the login shell that the lookup saw, for a session that was opened from here. A
     // terminal of a Remote-SSH window runs the shell of VS Code's terminal profile for that server instead, so there it
     // is the terminal that tells (and when it does not, no shell is given: the line is then made for any of them).
@@ -3386,6 +3417,11 @@ export class ScriptsController implements vscode.Disposable {
           never = answer === 'never';
         }
       }
+    }
+    if (!(await stillOwn())) {
+      // something was started in the terminal meanwhile (an ssh, say): what it is connected to is not known any more, so
+      // the text is made anew for a system that is not known. The answers that were given are kept.
+      return this.pasteInto(target, host, terminal, asked, { ...o, never, notOwn: true });
     }
     if (never) {
       // only now: from here on the text is typed
@@ -3785,7 +3821,8 @@ export class ScriptsController implements vscode.Disposable {
     for (const pack of merged.packs) {
       const inIt = commands.filter(c => c.pack === pack.id);
       if (inIt.length) {
-        items.push(separator(plain(pack.title)), ...inIt.map((c): Row<string> => ({
+        // a pack of prompts for an AI assistant can have the name of a pack of commands
+        items.push(separator(plain(inIt.every(c => c.prompt !== undefined) ? `AI prompts: ${pack.title}` : pack.title)), ...inIt.map((c): Row<string> => ({
           label: plain(c.title),
           description: plain(c.description),
           ...(c.official ? {} : { detail: this.uncheckedNote(c.source) }),

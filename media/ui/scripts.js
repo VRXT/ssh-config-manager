@@ -40,6 +40,8 @@ const TAG = /^[A-Za-z0-9_-]{1,24}$/;
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + 's'}`;
 const savedScript = id => S.scripts.find(s => s.id === id);
 const oneLine = v => String(v || '').replace(/[\x00-\x1f\x7f]+/g, ' ').replace(/\s+/g, ' ').trim();
+/** A folder's path the way it is saved: the names with "/" between them, at most four of them, none empty. */
+const folderPath = v => String(v || '').split('/').map(oneLine).filter(Boolean).slice(0, 4).join('/');
 const command = v => String(v || '').replace(/\r\n?/g, '\n').replace(/\0/g, '').replace(/\s+$/, '');
 const byText = (a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
 // what a working copy holds for a {{mark}}: a mark may be called "constructor" or "toString", which every object seems to have
@@ -198,7 +200,7 @@ function touch() {
 function entries() {
   const out = S.scripts.map(s => {
     const w = drafts[s.id] || s;
-    return { id: s.id, name: oneLine(w.name) || 'Untitled script', folder: oneLine(w.folder), sub: firstLine(w), fav: !!s.fav, unsaved: !!drafts[s.id], fresh: false,
+    return { id: s.id, name: oneLine(w.name) || 'Untitled script', folder: folderPath(w.folder), sub: firstLine(w), fav: !!s.fav, unsaved: !!drafts[s.id], fresh: false,
       hay: [w.name, w.description, w.folder, Array.isArray(w.tags) ? w.tags.join(' ') : w.tags, w.body, ...Object.values(w.variants || {})].join('\n').toLowerCase() };
   });
   for (const w of Object.values(drafts)) {
@@ -219,15 +221,51 @@ function groups() {
     return hits.length ? [{ key: 'search', title: plural(hits.length, 'result'), items: [...first, ...hits.filter(e => !first.includes(e))] }] : [];
   }
   const done = all.filter(e => !e.fresh);
-  const folders = [...new Map(done.filter(e => e.folder).map(e => [e.folder.toLowerCase(), e.folder])).values()].sort(byText);
+  const folders = folderGroups(done);
   const favorites = done.filter(e => e.fav);
   const loose = done.filter(e => !e.folder);
   return [
     { key: 'new', title: 'Not saved yet', items: all.filter(e => e.fresh) },
     { key: 'fav', title: 'Favorites', items: favorites },
-    ...folders.map(f => ({ key: 'in:' + f.toLowerCase(), title: f, items: done.filter(e => e.folder.toLowerCase() === f.toLowerCase()) })),
+    ...folders,
     { key: 'loose', title: folders.length ? 'No folder' : favorites.length ? 'All scripts' : '', items: loose },
-  ].filter(g => g.items.length);
+  ].filter(g => g.items.length || g.depth);
+}
+
+/**
+ * The folders that hold a script, each before the folders in it: [{ key, title, path, depth, color, items }].
+ * A folder with no script of its own is listed when a folder in it has one, so that one is seen to be inside it.
+ */
+function folderGroups(done) {
+  const found = new Map();
+  // a name is written the way the saved folder writes it; a folder that is only typed so far, the way it is typed
+  const add = (path, look) => {
+    const parts = path.split('/');
+    for (let n = 1; n <= parts.length; n++) {
+      const key = parts.slice(0, n).join('/').toLowerCase();
+      if (!found.has(key)) found.set(key, { key: 'in:' + key, path: parts.slice(0, n).join('/'), title: parts[n - 1], depth: n, color: '', items: [], used: false });
+    }
+    const g = found.get(path.toLowerCase());
+    if (look) g.color = look.color || '';
+    return g;
+  };
+  for (const f of S.folderList || []) add(f.path, f);
+  for (const e of done) {
+    if (!e.folder) continue;
+    add(e.folder).items.push(e);
+    // it and every folder it is in are drawn
+    const parts = e.folder.toLowerCase().split('/');
+    for (let n = 1; n <= parts.length; n++) found.get(parts.slice(0, n).join('/')).used = true;
+  }
+  const order = (a, b) => {
+    const x = a.path.split('/'), y = b.path.split('/');
+    for (let n = 0; n < Math.min(x.length, y.length); n++) {
+      const d = byText(x[n], y[n]);
+      if (d) return d;
+    }
+    return x.length - y.length;
+  };
+  return [...found.values()].filter(g => g.used).sort(order);
 }
 
 const rowLabel = e => e.name + (e.fav ? ', favorite' : '') + (e.unsaved ? ', not saved' : '');
@@ -254,7 +292,10 @@ function renderList() {
   const has = g => g.items.some(e => e.id === selected);
   const at = list.find(g => g.key === place && has(g)) || list.find(has);
   fill(rows, ...(list.length
-    ? list.map(g => el('div', { class: 'group' }, g.title && el('div', { class: 'where' }, g.title), g.items.map(e => row(e, g.key, g === at && e.id === selected))))
+    ? list.map(g => el('div', { class: 'group' + (g.depth > 1 ? ' d' + g.depth : '') },
+      // a folder in a folder stands further in; a folder with a color has a dot of that color
+      g.title && el('div', { class: 'where', title: g.depth > 1 ? g.path.split('/').join(' › ') : null }, g.color && el('span', { class: 'fdot c-' + g.color, 'aria-hidden': 'true' }), g.title),
+      g.items.map(e => row(e, g.key, g === at && e.id === selected))))
     : [el('div', { class: 'none' }, `No script matches “${query}”.`)]));
   const unsaved = Object.keys(drafts).length;
   document.getElementById('count').textContent = plural(S.scripts.length, 'script') + (unsaved ? ` · ${unsaved} not saved` : '');
@@ -706,7 +747,7 @@ function renderEditor() {
         cur.name = v;
         document.getElementById('etitle').textContent = title();
       })),
-      field('Folder', input('folder', cur.folder, { maxlength: String(L.folder), list: 'folders', placeholder: 'No folder' }, v => { cur.folder = v; }), 'optional'),
+      field('Folder', input('folder', cur.folder, { maxlength: String(L.folder), list: 'folders', placeholder: 'No folder', title: 'A folder can be in a folder: Network/DNS' }, v => { cur.folder = v; }), 'optional'),
       field('Description', input('description', cur.description, { maxlength: String(L.description), placeholder: 'What it is for' }, v => { cur.description = v; }), 'optional'),
       // a hint as short as its neighbour's: a longer one folds in a narrow card, and the box then sits lower than the one beside it
       field('Tags', input('tags', cur.tags, { placeholder: 'web prod', title: 'Words to find the script by, with a space between them' }, v => { cur.tags = v; }), 'optional'))),

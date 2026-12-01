@@ -1,4 +1,4 @@
-// Small enhancements; the page works without any of them.
+// Small enhancements; the page reads the same without any of them.
 (() => {
   // ---- copy buttons
   for (const b of document.querySelectorAll('[data-copy]')) {
@@ -13,27 +13,56 @@
     });
   }
 
-  // ---- demo tabs: swap the animation
-  const tabs = [...document.querySelectorAll('.tabs [role="tab"]')];
-  const demo = document.getElementById('demo-img');
-  const pick = t => {
-    for (const x of tabs) x.setAttribute('aria-selected', String(x === t));
-    demo.src = t.dataset.src;
-    demo.alt = t.dataset.alt;
-  };
-  tabs.forEach((t, i) => {
-    t.tabIndex = 0;
-    t.addEventListener('click', () => pick(t));
-    t.addEventListener('keydown', e => {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(t); }
-      if (e.key === 'ArrowDown' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
-        e.preventDefault();
-        const next = tabs[(i + (e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
-        next.focus();
-        pick(next);
+  // ---- screenshots: the one for the visitor's theme, else the dark one, else the older picture, else a frame that names it
+  for (const fig of document.querySelectorAll('.shot')) {
+    const img = fig.querySelector('img');
+    if (!img) continue;
+    const steps = [
+      // the light picture is not there: show the dark one in both themes
+      () => { const had = fig.querySelectorAll('source').length; fig.querySelectorAll('source').forEach(s => s.remove()); return had > 0; },
+      // neither is there yet: the picture the page had before
+      () => { const old = img.dataset.fallback; if (!old) return false; delete img.dataset.fallback; img.src = old; return true; },
+    ];
+    const failed = () => {
+      while (steps.length) {
+        if (steps.shift()()) return;
       }
+      if (!fig.classList.contains('has-video')) fig.classList.add('missing');
+    };
+    img.addEventListener('error', failed);
+    // it may have failed before this script ran
+    if (img.complete && img.naturalWidth === 0 && img.currentSrc) failed();
+  }
+
+  // ---- moving shots: an MP4 of the same name is used when there is one (smaller and sharper than a GIF), else the GIF stays
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  for (const fig of document.querySelectorAll('.shot[data-video]')) {
+    const base = fig.dataset.video;
+    const img = fig.querySelector('img');
+    const tries = matchMedia('(prefers-color-scheme: light)').matches ? [base + '-light.mp4', base + '-dark.mp4'] : [base + '-dark.mp4'];
+    const video = document.createElement('video');
+    video.muted = true;
+    video.loop = true;
+    video.playsInline = true;
+    video.preload = 'metadata';
+    // someone who asked for less motion starts it themselves
+    video.autoplay = !still;
+    video.controls = still;
+    video.hidden = true;
+    if (img) video.setAttribute('aria-label', img.alt);
+    const next = () => {
+      const src = tries.shift();
+      if (src) video.src = src; else video.remove();
+    };
+    video.addEventListener('error', next);
+    video.addEventListener('loadeddata', () => {
+      video.hidden = false;
+      fig.classList.remove('missing');
+      fig.classList.add('has-video');
     });
-  });
+    fig.append(video);
+    next();
+  }
 
   // ---- pictures open full size
   const zoom = document.getElementById('zoom');
@@ -49,22 +78,11 @@
     zoom.addEventListener('click', () => zoom.close());
   }
 
-  // ---- sections fade in as they come into view
-  if ('IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    const io = new IntersectionObserver(es => {
-      for (const e of es) if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
-    }, { rootMargin: '0px 0px -8% 0px' });
-    for (const n of document.querySelectorAll('.card, .opt, .split, .demo, .two, .gallery figure, .then, details')) {
-      n.classList.add('reveal');
-      io.observe(n);
-    }
-  }
-
-  // ---- current version, download count and a direct link to the file, from Open VSX
+  // ---- current version and a direct link to the file, from Open VSX
   fetch('https://open-vsx.org/api/vrxt/ssh-config-manager')
     .then(r => (r.ok ? r.json() : Promise.reject()))
     .then(d => {
-      if (d.version) document.getElementById('ver').textContent = 'v' + d.version;
+      if (d.version) document.getElementById('ver').textContent = '· v' + d.version;
       const file = d.files && d.files.download;
       const link = document.getElementById('vsix');
       if (file && link && /^https:\/\/open-vsx\.org\//.test(file)) {

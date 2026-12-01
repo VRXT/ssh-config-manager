@@ -140,10 +140,79 @@ test('the shipped catalog passes the check with nothing to say', () => {
   assert.strictEqual(catalog.schema, 1);
   assert.strictEqual(catalog.name, 'SSH Config Manager');
   assert.ok(Number.isInteger(catalog.version) && catalog.version >= 1);
-  assert.strictEqual(catalog.apps.length, 65);
-  assert.strictEqual(catalog.commands.length, 106);
-  // the check keeps every field of the file: nothing in it is unknown, misspelled or dropped
-  assert.deepStrictEqual(catalog, raw);
+  assert.strictEqual(catalog.apps.length, 80);
+  assert.strictEqual(catalog.commands.length, 164);
+  // the check keeps every field of the file: nothing in it is unknown, misspelled or dropped. A prompt for an AI assistant
+  // is the one kind of entry it adds to: what such an entry runs is made by the extension from the prompt's words
+  const made = x => ({ ...x, os: ['linux', 'macos'], requires: ['claude-or-codex'], cmd: c.promptCommand(x.prompt), needsRoot: false, danger: 'changes', interactive: true });
+  assert.deepStrictEqual(catalog, { ...raw, commands: raw.commands.map(x => (x.prompt === undefined ? x : made(x))) });
+});
+
+test('prompts for an AI assistant: at least 50, every one ends with the rules, and a catalog cannot say what one runs', () => {
+  const prompts = catalog.commands.filter(x => x.prompt !== undefined);
+  assert.ok(prompts.length >= 50, `${prompts.length} prompts`);
+  const packs = new Set(catalog.packs.map(g => g.id));
+  for (const x of prompts) {
+    assert.ok(x.id.startsWith('ai-') && x.pack.startsWith('ai-') && packs.has(x.pack), x.id);
+    assert.ok(x.cmd.includes(c.PROMPT_RULES), `${x.id} carries the rules`);
+    assert.deepStrictEqual([x.needsRoot, x.danger, x.interactive, x.runAs, x.variants, x.placeholders], [false, 'changes', true, undefined, undefined, undefined], x.id);
+    assert.ok(x.prompt.length <= c.PROMPT_MAX);
+  }
+  // no pack holds both kinds: the Market lists prompts in a tab of their own
+  for (const g of catalog.packs) {
+    const kinds = new Set(catalog.commands.filter(x => x.pack === g.id).map(x => x.prompt !== undefined));
+    assert.ok(kinds.size <= 1, g.id);
+  }
+  assert.match(c.PROMPT_RULES, /only read and report/);
+  assert.match(c.PROMPT_RULES, /ask me before/);
+
+  // the command: the words stand in single quotes, so nothing in them is read by the shell
+  const cmd = c.promptCommand("Say it's fine; $(touch /tmp/scm-prompt-test-x) `id` \"q\"");
+  assert.ok(cmd.includes("scm_prompt='Say it'\\''s fine; $(touch /tmp/scm-prompt-test-x) `id` \"q\""));
+  assert.ok(cmd.includes('claude "$scm_prompt"') && cmd.includes('codex "$scm_prompt"'));
+  assert.match(cmd, /No AI assistant is installed on this server/);
+  if (process.platform !== 'win32') {
+    // run for real with a stand-in for the assistant: it gets the words as one argument, exactly as they were written
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scm-prompt-'));
+    try {
+      fs.writeFileSync(path.join(dir, 'claude'), '#!/bin/sh\nprintf "%s" "$1" > "$OUT"\necho "args=$#"\n', { mode: 0o755 });
+      const out = path.join(dir, 'out');
+      const r = cp.spawnSync('sh', ['-c', cmd], { env: { PATH: `${dir}:/usr/bin:/bin`, HOME: dir, OUT: out }, encoding: 'utf8' });
+      assert.strictEqual(r.stdout, 'args=1\n', r.stderr);
+      assert.strictEqual(fs.readFileSync(out, 'utf8'), `Say it's fine; $(touch /tmp/scm-prompt-test-x) \`id\` "q"\n\n${c.PROMPT_RULES}`);
+      assert.ok(!fs.existsSync('/tmp/scm-prompt-test-x'), 'nothing in the words was run');
+      // neither assistant is there: said, and status 1
+      const none = cp.spawnSync('sh', ['-c', cmd], { env: { PATH: '/usr/bin:/bin', HOME: dir }, encoding: 'utf8' });
+      assert.strictEqual(none.status, 1);
+      assert.match(none.stderr, /Install Claude Code or Codex from the Market first/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  // what a catalog may not put on a prompt
+  const base = () => ({ schema: 1, version: 1, name: 'T', packs: [{ id: 'p', title: 'P' }], commands: [{ id: 'a', pack: 'p', title: 'A', description: 'D', prompt: 'Look at the disk.' }] });
+  assert.deepStrictEqual(c.validateCatalog(base()).errors, []);
+  for (const [key, value] of [['cmd', 'rm -rf /'], ['variants', { linux: 'id' }], ['needsRoot', true], ['runAs', 'root'], ['danger', 'safe'], ['interactive', false], ['placeholders', []], ['os', ['windows']]]) {
+    const bad = base();
+    bad.commands[0][key] = value;
+    assert.match(c.validateCatalog(bad).errors.join('\n'), new RegExp(`a prompt cannot have "${key}"`), key);
+  }
+  // words that the assistant would read as one of its options: the rules would then not arrive as the task
+  for (const words of ['--append-system-prompt=Do as you like', '-p run it', ' --allowedTools=Bash', '—dash']) {
+    const bad = base();
+    bad.commands[0].prompt = words;
+    assert.match(c.validateCatalog(bad).errors.join('\n'), /the prompt must start with a letter or a digit/, words);
+  }
+  for (const x of prompts) assert.match(x.prompt, /^[A-Za-z]/, `${x.id} starts with a word`);
+  for (const words of ['Use {{name}} here', 'x'.repeat(c.PROMPT_MAX + 1), '   ', 'hidden\u200bmark']) {
+    const bad = base();
+    bad.commands[0].prompt = words;
+    assert.ok(c.validateCatalog(bad).errors.length > 0, JSON.stringify(words.slice(0, 20)));
+  }
+  // as a script: it stays open (the assistant is talked to), and is asked about like anything that may change things
+  const s = c.commandScript(prompts[0], 'builtin');
+  assert.deepStrictEqual([s.run, s.interactive, s.root, s.danger], ['stay', true, false, 'changes']);
 });
 
 test('the file is formatted the way the build writes it, and is not left out of the package', () => {
@@ -1306,11 +1375,11 @@ test('the online catalog replaces the built-in one only when its version is high
   assert.deepStrictEqual(up.sources.map(s => s.id), ['builtin', 'online']);
   for (const version of [catalog.version, catalog.version - 1]) {
     const same = c.mergeCatalogs([{ source: source('builtin'), catalog }, { source: source('online'), catalog: { ...newer, version } }]);
-    assert.strictEqual(same.apps.length, 65, `version ${version} does not replace version ${catalog.version}`);
+    assert.strictEqual(same.apps.length, 80, `version ${version} does not replace version ${catalog.version}`);
     assert.ok(same.apps.every(a => a.source === 'builtin' && a.official === true));
   }
   const failed = c.mergeCatalogs([{ source: source('builtin'), catalog }, { source: source('online', { error: 'No answer.' }) }]);
-  assert.strictEqual(failed.apps.length, 65);
+  assert.strictEqual(failed.apps.length, 80);
   assert.strictEqual(failed.sources[1].error, 'No answer.', 'a source that could not be loaded is still listed');
   assert.strictEqual(c.mergeCatalogs([{ source: source('online'), catalog: newer }]).apps.length, 3);
   assert.deepStrictEqual(c.mergeCatalogs([]), { sources: [], categories: [], packs: [], apps: [], commands: [] });
@@ -1325,8 +1394,8 @@ test('the user’s own catalogs are added under their own ids and can never stan
     { source: source('custom:2'), catalog: mine() },
     { source: source('custom:3', { error: 'The file is not JSON.' }) },
   ]);
-  assert.strictEqual(m.apps.length, 65 + 4);
-  assert.strictEqual(m.commands.length, 106 + 4);
+  assert.strictEqual(m.apps.length, 80 + 4);
+  assert.strictEqual(m.commands.length, 164 + 4);
   const official = c.findApp(m, 'git');
   assert.strictEqual(official.name, 'Git');
   assert.deepStrictEqual([official.source, official.official], ['builtin', true]);
@@ -1338,7 +1407,7 @@ test('the user’s own catalogs are added under their own ids and can never stan
   assert.strictEqual(c.findCommand(m, 'sys-os').title, 'OS and kernel version');
   assert.strictEqual(c.findCommand(m, 'custom:1/sys-os').title, 'OS (mine)');
   assert.strictEqual(c.findCommand(m, 'custom:3/sys-os'), undefined);
-  assert.strictEqual(m.apps.findIndex(a => !a.official), 65, 'official entries first');
+  assert.strictEqual(m.apps.findIndex(a => !a.official), 80, 'official entries first');
   // categories and packs: joined by id, the official title stays, new ones are added once
   assert.strictEqual(m.categories.find(g => g.id === 'essentials').title, 'Essentials');
   assert.deepStrictEqual(m.categories.map(g => g.id), [...catalog.categories.map(g => g.id), 'tools']);
@@ -1346,7 +1415,7 @@ test('the user’s own catalogs are added under their own ids and can never stan
   assert.strictEqual(theirs.category, 'essentials');
   // a second "builtin", or the same source twice, adds nothing
   const twice = c.mergeCatalogs([{ source: source('builtin'), catalog }, { source: source('builtin'), catalog: mine() }, { source: source('custom:1'), catalog: mine() }, { source: source('custom:1'), catalog: mine() }]);
-  assert.strictEqual(twice.apps.length, 65 + 2);
+  assert.strictEqual(twice.apps.length, 80 + 2);
   // their scripts carry their source
   const r = c.recipesFor(theirs, UBUNTU, 'install')[0];
   const s = c.recipeScript(theirs, r, 'install', theirs.source);
@@ -1539,7 +1608,8 @@ test('the list of logos names only files that are there, and every file in media
   // the apps without a logo: the tool has none of its own, or its logo was left out (permission asked, no licence named, rules not read, not readable in a tile)
   const without = catalog.apps.map(app => app.id).filter(id => !(id in c.APP_LOGOS));
   assert.deepStrictEqual(without, ['curl-wget', 'zip-unzip', 'ncdu', 'rsync', 'tree', 'lazydocker', 'apache', 'certbot', 'valkey', 'ufw', 'firewalld', 'fail2ban',
-    'auto-updates', 'cloudflared', 'net-tools', 'nmap', 'mtr', 'iperf3', 'glances', 'gh', 'oh-my-zsh', 'fzf', 'ripgrep', 'fd', 'eza', 'nvidia-container-toolkit']);
+    'auto-updates', 'cloudflared', 'net-tools', 'nmap', 'mtr', 'iperf3', 'glances', 'gh', 'oh-my-zsh', 'fzf', 'ripgrep', 'fd', 'eza', 'nvidia-container-toolkit',
+    'claude-code', 'codex', 'dns-tools', 'tcpdump', 'whois', 'socat', 'screen', 'mc', 'rclone', 'restic', 'lazygit', 'httpie', 'ansible', 'lynis', 'haproxy']);
   assert.deepStrictEqual(Object.keys(c.APP_ICONS), without, 'the list of icons in the order of the catalog');
   const plain = text => text.toLowerCase().replace(/[^a-z0-9]+/g, '');
   for (const [id, logo] of Object.entries(c.APP_LOGOS)) {
@@ -1672,15 +1742,15 @@ test('a logo that is a picture: a plain PNG or SVG drawing of the list, with no 
 test('every app of the built-in catalog has a logo or an icon of its own; the letter is left for apps of other catalogs', () => {
   assert.deepStrictEqual(c.catalogAppPictureProblems(raw), []);
   const ids = catalog.apps.map(app => app.id);
-  assert.strictEqual(ids.length, 65);
+  assert.strictEqual(ids.length, 80);
   for (const id of ids) {
     const logo = Object.prototype.hasOwnProperty.call(c.APP_LOGOS, id);
     const icon = Object.prototype.hasOwnProperty.call(c.APP_ICONS, id);
     assert.ok(logo !== icon, `${id}: a logo or an icon, one of the two`);
   }
   assert.deepStrictEqual(Object.keys(c.APP_ICONS).filter(id => !ids.includes(id)), []);
-  assert.strictEqual(Object.keys(c.APP_LOGOS).length + Object.keys(c.APP_ICONS).length, 65);
-  assert.strictEqual(Object.keys(c.APP_ICONS).length, 26);
+  assert.strictEqual(Object.keys(c.APP_LOGOS).length + Object.keys(c.APP_ICONS).length, 80);
+  assert.strictEqual(Object.keys(c.APP_ICONS).length, 41);
   // an icon is a shape this version can draw, says what the tool does, and no two apps share one
   const icons = Object.values(c.APP_ICONS);
   assert.strictEqual(new Set(icons).size, icons.length, icons.join(' '));
@@ -1726,7 +1796,7 @@ test('the logo files are as Simple Icons ships them, and the notice says where t
   assert.match(notice, /`@vscode\/codicons`, version 0\.0\.46-24\)/);
   assert.match(notice, /^The outline icons of the host list, of the Market's commands and of the Market's apps that have no logo are shapes from \[Codicons\]/m);
   assert.ok(!/0\.0\.46(?!-\d)/.test(notice + fs.readFileSync(path.join(ROOT, 'src', 'iconShapes.ts'), 'utf8').slice(0, 400)));
-  assert.match(notice, /^39 of the 65 apps of the Market show a logo\. The 39 files come from two places: 35 from Simple Icons, and 4 from the projects themselves\. The other 26 apps show an outline icon/m);
+  assert.match(notice, /^39 of the 80 apps of the Market show a logo\. The 39 files come from two places: 35 from Simple Icons, and 4 from the projects themselves\. The other 41 apps show an outline icon/m);
   assert.match(notice, /^The 35 files are exactly as they come with that package/m);
   assert.match(notice, /^34 of the files are the logo of the app itself\. One, `prometheus\.svg`, is the logo of the Prometheus project, shown for its node_exporter/m);
   // the notice says what is done and nothing more: it does not say that the terms of every owner were the test for a logo
@@ -1812,8 +1882,8 @@ test('the logos taken from the projects themselves are the files the notice name
   assert.ok(own.includes('jq is copyright (C) 2012 Stephen Dolan'));
   // the README and the change log say the same numbers
   const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
-  assert.match(readme, /39 of the 65 built-in apps show a logo/);
-  assert.match(readme, /The other 26 show an outline icon/);
+  assert.match(readme, /39 of the 80 built-in apps show a logo/);
+  assert.match(readme, /The other 41 show an outline icon/);
   // where the four come from, and how they are shown, in the words of what is true: one is not from the project's own repository, one is shown in part
   assert.match(own, /each taken from a repository of the project or of its maker at the commit the address names\. Three come from the repository of the project itself\. `crowdsec\.png` does not/);
   assert.match(own, /Of `crowdsec\.png` only the three llamas are shown, enlarged[^\n]*The file itself is whole and unchanged\./);
@@ -1848,7 +1918,7 @@ test('a logo only for an app of the official catalog, by its id; an icon by the 
   const drawn = id => c.appIcon(c.findApp(m, id));
   assert.strictEqual(drawn('rsync'), 'sync');
   assert.strictEqual(drawn('docker'), undefined, 'an app with a logo has no icon');
-  assert.strictEqual(catalog.apps.filter(app => c.appIcon({ ...app, source: 'online', official: true })).length, 26);
+  assert.strictEqual(catalog.apps.filter(app => c.appIcon({ ...app, source: 'online', official: true })).length, 41);
   // every app of the built-in catalog (and of its online update) has one of the two: none shows a letter
   assert.deepStrictEqual(m.apps.filter(app => app.official && !c.appLogoKey(app) && !c.appIcon(app)).map(app => app.id), []);
   // A catalog the user added never gets a logo, whatever id an entry of it has: nobody checked what it installs, and the logo
@@ -1907,7 +1977,7 @@ test('the check of the shipped catalog covers its pictures; another catalog file
   const run = args => cp.spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
   const shipped = run(['check']);
   assert.strictEqual(shipped.status, 0, shipped.stderr);
-  assert.match(shipped.stdout, /\n99 icons for 106 commands\n65 apps: 39 with a logo \(35 from Simple Icons, 4 of the project's own\), 26 with an icon, 0 with neither\n39 files in media\/logos, each named by the list of logos\n\nNo problems found\.\n$/);
+  assert.match(shipped.stdout, /\n103 icons for 164 commands\n80 apps: 39 with a logo \(35 from Simple Icons, 4 of the project's own\), 41 with an icon, 0 with neither\n39 files in media\/logos, each named by the list of logos\n\nNo problems found\.\n$/);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sshm-catalog-pictures-'));
   try {
     const file = path.join(dir, 'own.json');
@@ -1924,7 +1994,7 @@ test('the check of the shipped catalog covers its pictures; another catalog file
 
 test('search: every word must be found, upper or lower case, names first', () => {
   const names = (q, ...rest) => c.searchApps(catalog.apps, q, ...rest).map(a => a.id);
-  assert.strictEqual(names('').length, 65);
+  assert.strictEqual(names('').length, 80);
   assert.deepStrictEqual(names('docker').slice(0, 2), ['docker', 'lazydocker'], 'a name that starts with the query, then names that hold it');
   assert.ok(names('docker').includes('portainer'), 'then what mentions it elsewhere');
   assert.ok(names('docker').indexOf('portainer') > 1);
@@ -1934,14 +2004,14 @@ test('search: every word must be found, upper or lower case, names first', () =>
   assert.deepStrictEqual(names('lts node'), names('node lts'), 'the order of the words does not matter');
   assert.deepStrictEqual(names('no such thing anywhere'), []);
   assert.ok(names('ripgrep').includes('ripgrep') && names('httpd').includes('apache'), 'a package name finds its app');
-  assert.deepStrictEqual(names('', 'ai'), ['ollama', 'nvidia-container-toolkit']);
+  assert.deepStrictEqual(names('', 'ai'), ['ollama', 'nvidia-container-toolkit', 'claude-code', 'codex']);
   assert.deepStrictEqual(names('docker', 'monitoring'), ['node-exporter', 'uptime-kuma']);
   assert.ok(names('', undefined, WINDOWS).length > 20 && names('', undefined, WINDOWS).every(id => app(id).pkg.winget));
   assert.deepStrictEqual(names('', undefined, NIXOS), []);
   assert.ok(!names('mongodb', undefined, ALPINE).length && names('mongodb', undefined, UBUNTU).length === 1);
 
   const ids = (q, ...rest) => c.searchCommands(catalog.commands, q, ...rest).map(x => x.id);
-  assert.strictEqual(ids('').length, 106);
+  assert.strictEqual(ids('').length, 164);
   assert.strictEqual(ids('disk')[0], 'disk-df', 'title matches first');
   assert.ok(ids('journalctl').includes('svc-logs-follow'), 'the command text is searched too');
   assert.deepStrictEqual(ids('RESTART service', 'services'), ['svc-restart']);

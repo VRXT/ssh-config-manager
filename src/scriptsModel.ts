@@ -10,8 +10,8 @@
 import * as crypto from 'crypto';
 import * as path from 'path';
 import { BUILTIN_PLACEHOLDERS, MAX_PATTERN_LENGTH, MAX_SCRIPT_BYTES, PLACEHOLDER_NAME, VARIANT_KEYS, VARIANT_LABELS, isPattern } from './scriptEngine';
-import { DANGERS, OS_FAMILIES, RUN_MODES } from './scriptTypes';
-import type { Danger, OsFamily, Placeholder, RunMode, Script, ScriptsFile } from './scriptTypes';
+import { DANGERS, FOLDER_COLORS, OS_FAMILIES, RUN_MODES } from './scriptTypes';
+import type { Danger, FolderColor, OsFamily, Placeholder, RunMode, Script, ScriptFolder, ScriptsFile } from './scriptTypes';
 
 export const SCRIPTS_FILE_NAME = 'ssh-config-scripts.json';
 
@@ -20,7 +20,10 @@ const TOMBSTONE_MS = 90 * 24 * 60 * 60 * 1000;
 
 const NAME_MAX = 80;
 const DESCRIPTION_MAX = 200;
-const FOLDER_MAX = 60;
+/** the longest one name in a folder's path can be */
+export const FOLDER_MAX = 60;
+/** how many folders can be inside each other: `A/B/C/D` */
+export const FOLDER_DEPTH = 4;
 const TAGS_MAX = 12;
 const PLACEHOLDERS_MAX = 30;
 const TAG = /^[A-Za-z0-9_-]{1,24}$/;
@@ -95,6 +98,33 @@ function commandText(v: unknown): string {
 export function plainLabel(text: string | undefined): string {
   return (text ?? '').replace(/\$\([A-Za-z0-9-]+(?:~[A-Za-z]+)?\)/g, '\\$&');
 }
+
+/** The names in a folder's path, each one line and trimmed. Empty ones are dropped: `/Network//DNS/` is `Network`, `DNS`. */
+function folderParts(v: unknown): string[] {
+  return typeof v === 'string' ? v.split('/').map(part => oneLine(part, FOLDER_MAX)).filter(Boolean) : [];
+}
+
+/**
+ * A folder's path as it is stored: the names with `/` between them, `Network/DNS`. Each name is
+ * trimmed and cut to its limit, and what is deeper than the deepest level allowed is left off:
+ * a script in `A/B/C/D/E` is in `A/B/C/D`. '' when there is no name in it.
+ */
+export function cleanFolderPath(v: unknown): string {
+  return folderParts(v).slice(0, FOLDER_DEPTH).join('/');
+}
+
+/** The last name of a folder's path: `DNS` for `Network/DNS`. */
+export function folderName(path: string): string {
+  return folderParts(path).pop() ?? '';
+}
+
+/** The folder a folder is in: `Network` for `Network/DNS`, '' for a folder that is in no other. */
+export function parentFolder(path: string): string {
+  return folderParts(path).slice(0, -1).join('/');
+}
+
+/** Two spellings of a path are one folder: capitals do not count, as before folders had levels. */
+const folderKey = (path: string) => path.toLowerCase();
 
 function tokens(v: unknown, re: RegExp, max: number): string[] {
   const raw = typeof v === 'string' ? v.split(/[\s,]+/) : Array.isArray(v) ? v : [];
@@ -207,7 +237,7 @@ export function cleanScript(raw: unknown, now: number): Script | undefined {
   if (description) {
     s.description = description;
   }
-  const folder = oneLine(raw.folder, FOLDER_MAX);
+  const folder = cleanFolderPath(raw.folder);
   if (folder) {
     s.folder = folder;
   }
@@ -357,11 +387,82 @@ function cleanDeleted(v: unknown): Record<string, number> {
   return out;
 }
 
-/** A file with its optional parts left out when they are empty. */
-function fileOf(scripts: Script[], deleted: Record<string, number>): ScriptsFile {
+const stampOf = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : undefined);
+
+/** Of two notes about one folder, whether `a` is the one to keep. A tie is settled by the text, so both computers pick the same. */
+function isNewerFolder(a: [string, ScriptFolder], b: [string, ScriptFolder]): boolean {
+  return a[1].updated !== b[1].updated ? a[1].updated > b[1].updated : JSON.stringify([a[0], a[1].color ?? '']) > JSON.stringify([b[0], b[1].color ?? '']);
+}
+
+/**
+ * The notes about folders, cleaned: a path that is none (or is too deep) is dropped, a color that
+ * is not one of the list is left out, and a folder that is there twice (in other capitals) keeps
+ * its newer note. Sorted by path, so two computers write the same text.
+ */
+function cleanFolders(v: unknown): Record<string, ScriptFolder> {
+  const found = new Map<string, [string, ScriptFolder]>();
+  for (const [raw, value] of Object.entries(isObject(v) ? v : {})) {
+    const parts = folderParts(raw);
+    if (!parts.length || parts.length > FOLDER_DEPTH || !isObject(value)) {
+      continue;
+    }
+    const entry: [string, ScriptFolder] = [parts.join('/'), { updated: stampOf(value.updated) ?? 1 }];
+    if ((FOLDER_COLORS as readonly unknown[]).includes(value.color)) {
+      entry[1] = { color: value.color as FolderColor, updated: entry[1].updated };
+    }
+    const twin = found.get(folderKey(entry[0]));
+    if (!twin || isNewerFolder(entry, twin)) {
+      found.set(folderKey(entry[0]), entry);
+    }
+  }
+  // (made of pairs, so that a folder named like something every object has is a folder like any other)
+  return Object.fromEntries([...found.entries()].sort((a, b) => byId(a[0], b[0])).map(([, entry]) => entry));
+}
+
+/** The folders that were deleted or renamed, by their path in small letters, cleaned and sorted. */
+function cleanDeletedFolders(v: unknown): Record<string, number> {
+  const found = new Map<string, number>();
+  for (const [raw, value] of Object.entries(isObject(v) ? v : {})) {
+    const key = folderKey(cleanFolderPath(raw));
+    const at = stampOf(value);
+    if (key && at !== undefined) {
+      found.set(key, Math.max(found.get(key) ?? 0, at));
+    }
+  }
+  return Object.fromEntries([...found.entries()].sort((a, b) => byId(a[0], b[0])));
+}
+
+type Moves = Record<string, { to: string; at: number }>;
+
+/** The notes of where folders went: only real paths, a folder that went nowhere else is left out, in the same order every time. */
+function cleanMovedFolders(v: unknown): Moves {
+  const found = new Map<string, { to: string; at: number }>();
+  for (const [raw, value] of Object.entries(isObject(v) ? v : {})) {
+    const key = folderKey(cleanFolderPath(raw));
+    const to = isObject(value) && typeof value.to === 'string' ? cleanFolderPath(value.to) : '';
+    const at = isObject(value) ? stampOf(value.at) : undefined;
+    const old = found.get(key);
+    if (key && to && folderKey(to) !== key && at !== undefined && (!old || at > old.at)) {
+      found.set(key, { to, at });
+    }
+  }
+  return Object.fromEntries([...found.entries()].sort((a, b) => byId(a[0], b[0])));
+}
+
+/** A file with its optional parts left out when they are empty. What it notes about folders is taken from `from`. */
+function fileOf(scripts: Script[], deleted: Record<string, number>, from?: Pick<ScriptsFile, 'folders' | 'deletedFolders' | 'movedFolders'>): ScriptsFile {
   const file: ScriptsFile = { version: 1, scripts };
   if (Object.keys(deleted).length) {
     file.deleted = deleted;
+  }
+  if (from?.folders && Object.keys(from.folders).length) {
+    file.folders = from.folders;
+  }
+  if (from?.deletedFolders && Object.keys(from.deletedFolders).length) {
+    file.deletedFolders = from.deletedFolders;
+  }
+  if (from?.movedFolders && Object.keys(from.movedFolders).length) {
+    file.movedFolders = from.movedFolders;
   }
   return file;
 }
@@ -403,7 +504,9 @@ export function parseScriptsFile(text: string): { file: ScriptsFile; problem?: s
       found.set(s.id, s); // the same id twice (a merge by a sync tool): the newer one counts
     }
   }
-  const file = fileOf([...found.values()], cleanDeleted(raw.deleted));
+  const file = fileOf([...found.values()], cleanDeleted(raw.deleted), {
+    folders: cleanFolders(raw.folders), deletedFolders: cleanDeletedFolders(raw.deletedFolders), movedFolders: cleanMovedFolders(raw.movedFolders),
+  });
   if (typeof raw.version === 'number' && raw.version > 1) {
     return { file, problem: 'The scripts file was written by a newer version of SSH Config Manager. Update the extension on this computer to change scripts here.', kind: 'newer' };
   }
@@ -422,12 +525,25 @@ export function serializeScriptsFile(file: ScriptsFile): string {
   if (ids.length) {
     out.deleted = Object.fromEntries(ids.map(id => [id, deleted[id]]));
   }
+  const folders = cleanFolders(file.folders);
+  if (Object.keys(folders).length) {
+    out.folders = folders;
+  }
+  const deletedFolders = cleanDeletedFolders(file.deletedFolders);
+  if (Object.keys(deletedFolders).length) {
+    out.deletedFolders = deletedFolders;
+  }
+  const movedFolders = cleanMovedFolders(file.movedFolders);
+  if (Object.keys(movedFolders).length) {
+    out.movedFolders = movedFolders;
+  }
   return JSON.stringify(out, null, 2) + '\n';
 }
 
 /** Scripts as the text of a file to hand to someone else: no record of what was deleted here. */
-export function exportScripts(scripts: Script[]): string {
-  return serializeScriptsFile({ version: 1, scripts });
+export function exportScripts(scripts: Script[], folders?: ScriptsFile['folders']): string {
+  // with the folders: an empty one and the color of one are part of how the scripts are kept
+  return serializeScriptsFile({ version: 1, scripts, ...(folders ? { folders } : {}) });
 }
 
 /** Of two copies of one script, whether `a` is the one to keep. A tie is settled by the text, so both computers pick the same. */
@@ -438,7 +554,8 @@ function isNewer(a: Script, b: Script): boolean {
 /**
  * Two copies of the scripts file made into one, script by script: the copy saved last wins, a
  * script deleted on one side stays deleted unless the other side saved it after that, and a
- * deletion is forgotten after 90 days. The result does not depend on which file is `a`.
+ * deletion is forgotten after 90 days. The notes about folders (a color, an empty folder) are
+ * merged the same way, folder by folder. The result does not depend on which file is `a`.
  */
 export function mergeScriptsFiles(a: ScriptsFile, b: ScriptsFile, now: number): ScriptsFile {
   const deleted: Record<string, number> = {};
@@ -470,7 +587,77 @@ export function mergeScriptsFiles(a: ScriptsFile, b: ScriptsFile, now: number): 
       delete deleted[id];
     }
   }
-  return fileOf([...scripts.values()], deleted);
+  return fileOf([...scripts.values()], deleted, mergeFolders(a, b, now));
+}
+
+/** The notes about folders of two copies made into one: the newer note wins, a deleted folder stays deleted unless it was changed after that. */
+function mergeFolders(a: ScriptsFile, b: ScriptsFile, now: number): Pick<ScriptsFile, 'folders' | 'deletedFolders' | 'movedFolders'> {
+  const gone = new Map<string, number>();
+  const folders = new Map<string, [string, ScriptFolder]>();
+  const moved = new Map<string, { to: string; at: number }>();
+  for (const file of [a, b]) {
+    for (const [key, move] of Object.entries(cleanMovedFolders(file.movedFolders))) {
+      const old = moved.get(key);
+      if (!old || move.at > old.at || (move.at === old.at && move.to > old.to)) {
+        moved.set(key, move);
+      }
+    }
+    for (const [key, at] of Object.entries(cleanDeletedFolders(file.deletedFolders))) {
+      gone.set(key, Math.max(gone.get(key) ?? 0, at));
+    }
+    for (const entry of Object.entries(cleanFolders(file.folders))) {
+      const twin = folders.get(folderKey(entry[0]));
+      if (!twin || isNewerFolder(entry, twin)) {
+        folders.set(folderKey(entry[0]), entry);
+      }
+    }
+  }
+  for (const [key, [, folder]] of [...folders]) {
+    const at = gone.get(key);
+    if (at === undefined) {
+      continue;
+    }
+    if (folder.updated > at) {
+      gone.delete(key); // made again, or given a color, after it was deleted elsewhere: it is back
+    } else {
+      folders.delete(key);
+    }
+  }
+  // A folder that one computer renamed or moved, and that the other one changed under its old name without knowing of
+  // it (the computer that moved it has no note of the old name left): the change goes to the folder it became, and the
+  // old name does not come back as an empty folder.
+  for (const [key, move] of moved) {
+    const stale = folders.get(key);
+    if (!stale) {
+      continue;
+    }
+    const [, was] = stale;
+    const target = folderKey(move.to);
+    const there = folders.get(target);
+    if (there) {
+      if (was.color && (!there[1].color || was.updated > there[1].updated)) {
+        folders.set(target, [there[0], { color: was.color, updated: Math.max(was.updated, there[1].updated) + 1 }]);
+      }
+    } else if (!gone.has(target) && folderParts(move.to).length <= FOLDER_DEPTH) {
+      folders.set(target, [move.to, was.color ? { color: was.color, updated: was.updated + 1 } : { updated: was.updated + 1 }]);
+    }
+    folders.delete(key);
+    gone.set(key, Math.max(gone.get(key) ?? 0, was.updated + 1));
+  }
+  for (const [key, at] of [...gone]) {
+    if (now - at > TOMBSTONE_MS) {
+      gone.delete(key);
+    }
+  }
+  for (const [key, move] of [...moved]) {
+    if (now - move.at > TOMBSTONE_MS) {
+      moved.delete(key);
+    }
+  }
+  return {
+    folders: cleanFolders(Object.fromEntries(folders.values())), deletedFolders: cleanDeletedFolders(Object.fromEntries(gone)),
+    movedFolders: cleanMovedFolders(Object.fromEntries(moved)),
+  };
 }
 
 /** Adds a script, or replaces the one with the same id. It is stamped `now`, and never older than the copy it replaces. */
@@ -482,7 +669,9 @@ export function upsertScript(file: ScriptsFile, script: Script, now: number): Sc
   const scripts = old ? file.scripts.map(s => (s.id === script.id ? saved : s)) : [...file.scripts, saved];
   const deleted = { ...(file.deleted ?? {}) };
   delete deleted[script.id];
-  return fileOf(scripts, deleted);
+  const next = fileOf(scripts, deleted, file);
+  // a script that was put into another folder leaves the one it was in standing, as a drag does
+  return old && cleanFolderPath(old.folder) !== cleanFolderPath(saved.folder) ? keepFolders(next, [cleanFolderPath(old.folder)], now) : next;
 }
 
 /** Removes a script and remembers that it was deleted, so another computer's copy does not bring it back. */
@@ -491,7 +680,9 @@ export function removeScript(file: ScriptsFile, id: string, now: number): Script
   if (!old) {
     return file;
   }
-  return fileOf(file.scripts.filter(s => s.id !== id), { ...(file.deleted ?? {}), [id]: Math.max(now, old.updated + 1) });
+  const next = fileOf(file.scripts.filter(s => s.id !== id), { ...(file.deleted ?? {}), [id]: Math.max(now, old.updated + 1) }, file);
+  // deleting the last script of a folder does not delete the folder: that is "Delete Folder…"
+  return keepFolders(next, [cleanFolderPath(old.folder)], now);
 }
 
 /** Adds a copy of a script, named "Name copy" (then "Name copy 2", …). `copy` is missing when there is no such script. */
@@ -507,7 +698,7 @@ export function duplicateScript(file: ScriptsFile, id: string, now: number): { f
     name = [...original.name].slice(0, NAME_MAX - suffix.length).join('').trimEnd() + suffix;
   }
   const copy = ordered({ ...original, id: newScriptId(), name, fav: undefined, updated: now });
-  return { file: fileOf([...file.scripts, copy], { ...(file.deleted ?? {}) }), copy };
+  return { file: fileOf([...file.scripts, copy], { ...(file.deleted ?? {}) }, file), copy };
 }
 
 /**
@@ -543,10 +734,19 @@ export function importScripts(file: ScriptsFile, text: string, now: number): { f
     out = upsertScript(out, out.scripts.some(x => x.id === s.id) ? { ...s, id: newScriptId() } : s, now);
     added++;
   }
+  // the folders the file notes: an empty one is made here too, and a color is taken for a folder that has none here
+  const noted = isObject(raw) && !Array.isArray(raw) ? cleanFolders(raw.folders) : {};
+  for (const [path, folder] of Object.entries(noted)) {
+    out = addFolder(out, path, now);
+    const here = findFolder(folderTree(out), path);
+    if (here && folder.color && !here.color) {
+      out = setFolderColor(out, path, folder.color, now);
+    }
+  }
   if (skipped) {
     return { file: out, added, problem: `${skipped} ${skipped === 1 ? 'entry was' : 'entries were'} skipped: not a script, no name, no command, or too long.` };
   }
-  if (!entries.length) {
+  if (!entries.length && !Object.keys(noted).length) {
     return { file: out, added, problem: 'That file holds no scripts.' };
   }
   return { file: out, added };
@@ -557,7 +757,7 @@ export function importScripts(file: ScriptsFile, text: string, now: number): { f
 const byName = (a: Script, b: Script) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }) || byId(a.id, b.id);
 const sameText = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
 
-/** The folders in use, each once whatever its capitals, sorted. */
+/** The folders that hold a script themselves, by their whole path, each once whatever its capitals, sorted. */
 export function scriptFolders(scripts: Script[]): string[] {
   const seen = new Map<string, string>();
   for (const s of scripts) {
@@ -570,9 +770,11 @@ export function scriptFolders(scripts: Script[]): string[] {
 }
 
 /**
- * The scripts as the lists show them, each part sorted by name ("Script 2" before "Script 10"):
- * the favorites, the scripts in no folder, and the folders. A favorite is also listed in its
- * folder: "Favorites" is a shortcut, not another place.
+ * The scripts as the flat lists show them (a host's rows, the lists to pick from), each part
+ * sorted by name ("Script 2" before "Script 10"): the favorites, the scripts in no folder, and
+ * the folders that hold a script themselves, each under its whole path (`Network/DNS`). A favorite
+ * is also listed in its folder: "Favorites" is a shortcut, not another place. The Scripts list
+ * draws the folders inside each other: see `folderTree`.
  */
 export function groupScripts(scripts: Script[]): { favorites: Script[]; loose: Script[]; folders: { name: string; scripts: Script[] }[] } {
   const sorted = [...scripts].sort(byName);
@@ -584,6 +786,324 @@ export function groupScripts(scripts: Script[]): { favorites: Script[]; loose: S
     (folder ? folder.scripts : loose).push(s);
   }
   return { favorites: sorted.filter(s => s.fav), loose, folders: names.map(name => folders.get(name.toLowerCase())!) };
+}
+
+// ---------------------------------------------------------------- folders
+
+/** A folder as the Scripts list draws it. */
+export interface FolderNode {
+  /** its own name, the last of its path */
+  name: string;
+  /** the whole path, `Network/DNS` */
+  path: string;
+  /** 1 for a folder that is in no other */
+  depth: number;
+  color?: FolderColor;
+  /** the scripts right in it, sorted by name */
+  scripts: Script[];
+  /** the folders right in it, sorted by name */
+  folders: FolderNode[];
+  /** how many scripts it holds, with the ones in its folders */
+  count: number;
+}
+
+export interface FolderTree {
+  favorites: Script[];
+  /** the scripts in no folder */
+  loose: Script[];
+  /** the folders that are in no other */
+  folders: FolderNode[];
+  /** every folder, in the order a list shows them: each one before the folders in it */
+  all: FolderNode[];
+}
+
+/**
+ * The scripts in their folders, the folders inside each other. A folder is there because the file
+ * notes it (it has a color, or was made and is still empty), because a script is in it, or because
+ * a folder is in it. A name is written the way its note writes it, else the way the first script does.
+ */
+export function folderTree(file: Pick<ScriptsFile, 'scripts' | 'folders'>): FolderTree {
+  const byKey = new Map<string, FolderNode>();
+  const roots: FolderNode[] = [];
+  const nodeAt = (parts: string[]): FolderNode | undefined => {
+    let node: FolderNode | undefined;
+    let key = '';
+    for (const part of parts) {
+      key = key ? `${key}/${folderKey(part)}` : folderKey(part);
+      let next = byKey.get(key);
+      if (!next) {
+        next = { name: part, path: node ? `${node.path}/${part}` : part, depth: (node?.depth ?? 0) + 1, scripts: [], folders: [], count: 0 };
+        byKey.set(key, next);
+        (node ? node.folders : roots).push(next);
+      }
+      node = next;
+    }
+    return node;
+  };
+  for (const [path, folder] of Object.entries(cleanFolders(file.folders))) {
+    const node = nodeAt(folderParts(path));
+    if (node && folder.color) {
+      node.color = folder.color;
+    }
+  }
+  const sorted = [...file.scripts].sort(byName);
+  const loose: Script[] = [];
+  for (const s of sorted) {
+    const node = nodeAt(folderParts(s.folder).slice(0, FOLDER_DEPTH));
+    (node ? node.scripts : loose).push(s);
+  }
+  const all: FolderNode[] = [];
+  const settle = (nodes: FolderNode[]): number => {
+    nodes.sort((a, b) => sameText(a.name, b.name) || byId(a.path, b.path));
+    let count = 0;
+    for (const node of nodes) {
+      all.push(node);
+      node.count = node.scripts.length + settle(node.folders);
+      count += node.count;
+    }
+    return count;
+  };
+  settle(roots);
+  return { favorites: sorted.filter(s => s.fav), loose, folders: roots, all };
+}
+
+/** Every folder there is, also the empty ones, by its whole path, in the order a list shows them. */
+export function folderPaths(file: Pick<ScriptsFile, 'scripts' | 'folders'>): string[] {
+  return folderTree(file).all.map(f => f.path);
+}
+
+const findFolder = (tree: FolderTree, path: string) => {
+  const key = folderKey(folderParts(path).join('/'));
+  return key ? tree.all.find(f => folderKey(f.path) === key) : undefined;
+};
+
+/** True for a folder that is `path` itself or is somewhere in it. */
+const isWithin = (key: string, path: string) => key === folderKey(path) || key.startsWith(folderKey(path) + '/');
+
+/** what is said when a folder would end up deeper than folders can be */
+export const FOLDER_TOO_DEEP = `Folders can be at most ${FOLDER_DEPTH} levels deep.`;
+
+/**
+ * Why a folder cannot get this name in the folder `parent` ('' = in no folder), in plain words;
+ * undefined when it can. `self` is the folder that is being renamed: its own name is not taken.
+ */
+export function folderNameProblem(tree: FolderTree, parent: string, name: string, self?: string): string | undefined {
+  const text = oneLine(name, FOLDER_MAX + 1);
+  if (!text) {
+    return 'Enter a name for the folder.';
+  }
+  if (text.includes('/')) {
+    return 'A folder name cannot have a “/” in it.';
+  }
+  if ([...text].length > FOLDER_MAX) {
+    return `A folder name can be at most ${FOLDER_MAX} characters long.`;
+  }
+  const parts = folderParts(parent);
+  if (parts.length + 1 > FOLDER_DEPTH) {
+    return FOLDER_TOO_DEEP;
+  }
+  const twin = findFolder(tree, [...parts, text].join('/'));
+  if (twin && (self === undefined || folderKey(twin.path) !== folderKey(folderParts(self).join('/')))) {
+    return `There is already a folder “${twin.name}” here.`;
+  }
+  return undefined;
+}
+
+type FolderNotes = Map<string, [string, ScriptFolder]>;
+
+const notesOf = (file: ScriptsFile): { notes: FolderNotes; gone: Record<string, number> } => ({
+  notes: new Map(Object.entries(cleanFolders(file.folders)).map((entry): [string, [string, ScriptFolder]] => [folderKey(entry[0]), entry])),
+  gone: cleanDeletedFolders(file.deletedFolders),
+});
+
+const withNotes = (file: ScriptsFile, scripts: Script[], notes: FolderNotes, gone: Record<string, number>, moved: Moves = cleanMovedFolders(file.movedFolders)): ScriptsFile =>
+  fileOf(scripts, { ...(file.deleted ?? {}) }, {
+    folders: cleanFolders(Object.fromEntries(notes.values())), deletedFolders: cleanDeletedFolders(gone),
+    // a folder that is noted here again under its old name (made anew, given a color) is that folder, not one that went elsewhere
+    movedFolders: cleanMovedFolders(Object.fromEntries(Object.entries(moved).filter(([key]) => !notes.has(key)))),
+  });
+
+/** Notes a folder, so that it is there without a script in it. */
+function noteFolder(notes: FolderNotes, gone: Record<string, number>, path: string, now: number, color?: FolderColor): void {
+  const key = folderKey(path);
+  const old = notes.get(key)?.[1];
+  const at = Object.prototype.hasOwnProperty.call(gone, key) ? gone[key] : 0;
+  const updated = Math.max(now, (old?.updated ?? 0) + 1, at + 1);
+  notes.set(key, [path, color ? { color, updated } : { updated }]);
+  delete gone[key];
+}
+
+/** Takes the note about a folder away and remembers that, so another computer's copy does not bring it back. */
+function forgetFolder(notes: FolderNotes, gone: Record<string, number>, key: string, now: number): void {
+  const old = notes.get(key);
+  if (old) {
+    notes.delete(key);
+    // set as the object's own entry, whatever the name: a plain assignment to a key like `__proto__` writes nothing
+    Object.defineProperty(gone, key, { value: Math.max(now, old[1].updated + 1), enumerable: true, writable: true, configurable: true });
+  }
+}
+
+/**
+ * After scripts or folders were moved out of `paths`: a folder that would no longer be there
+ * (nothing is left in it, and the file did not note it) is noted, so it stays, empty.
+ */
+function keepFolders(file: ScriptsFile, paths: string[], now: number): ScriptsFile {
+  const tree = folderTree(file);
+  const lost = paths.filter(path => path && !findFolder(tree, path));
+  if (!lost.length) {
+    return file;
+  }
+  const { notes, gone } = notesOf(file);
+  for (const path of lost) {
+    noteFolder(notes, gone, path, now);
+  }
+  return withNotes(file, file.scripts, notes, gone);
+}
+
+/** Makes a folder: an empty one, at this path. The file as it was when the path is none, is too deep, or is there already. */
+export function addFolder(file: ScriptsFile, path: string, now: number): ScriptsFile {
+  const parts = folderParts(path);
+  if (!parts.length || parts.length > FOLDER_DEPTH || findFolder(folderTree(file), path)) {
+    return file;
+  }
+  const { notes, gone } = notesOf(file);
+  noteFolder(notes, gone, parts.join('/'), now);
+  return withNotes(file, file.scripts, notes, gone);
+}
+
+/** Gives a folder a color, or takes it away (`undefined`, or a color that is none). */
+export function setFolderColor(file: ScriptsFile, path: string, color: string | undefined, now: number): ScriptsFile {
+  const node = findFolder(folderTree(file), path);
+  const next = (FOLDER_COLORS as readonly unknown[]).includes(color) ? (color as FolderColor) : undefined;
+  if (!node || node.color === next) {
+    return file;
+  }
+  const { notes, gone } = notesOf(file);
+  noteFolder(notes, gone, node.path, now, next);
+  return withNotes(file, file.scripts, notes, gone);
+}
+
+/** A script put into another folder, stamped as changed now. */
+const inFolder = (s: Script, folder: string, now: number): Script => ordered({ ...s, folder: folder || undefined, updated: Math.max(now, s.updated + 1) });
+
+/**
+ * Moves scripts into a folder ('' = out of every folder). A folder they leave stays, also when
+ * it is empty then. The file as it was when no script moves.
+ */
+export function moveScripts(file: ScriptsFile, ids: string[], folder: string, now: number): ScriptsFile {
+  const to = findFolder(folderTree(file), folder)?.path ?? cleanFolderPath(folder);
+  const left: string[] = [];
+  const scripts = file.scripts.map(s => {
+    const from = cleanFolderPath(s.folder);
+    if (!ids.includes(s.id) || folderKey(from) === folderKey(to)) {
+      return s;
+    }
+    left.push(from);
+    return inFolder(s, to, now);
+  });
+  return left.length ? keepFolders(fileOf(scripts, { ...(file.deleted ?? {}) }, file), left, now) : file;
+}
+
+/**
+ * Why the folder `from` cannot become the folder `to` (another name, another place, or both), in
+ * plain words; undefined when it can. A folder does not go into itself or into a folder of its
+ * own, not where a folder of that name already is, and not deeper than folders can be.
+ */
+export function moveFolderProblem(file: Pick<ScriptsFile, 'scripts' | 'folders'>, from: string, to: string): string | undefined {
+  const tree = folderTree(file);
+  const node = findFolder(tree, from);
+  const parts = folderParts(to);
+  if (!node || !parts.length) {
+    return 'That folder is no longer there.';
+  }
+  const key = folderKey(parts.join('/'));
+  if (key === folderKey(node.path)) {
+    return undefined; // the same folder, written with other capitals at most
+  }
+  if (isWithin(key, node.path)) {
+    return 'A folder cannot be moved into itself or into one of its own folders.';
+  }
+  const twin = findFolder(tree, to);
+  if (twin) {
+    return `There is already a folder “${twin.name}” there.`;
+  }
+  const below = Math.max(...tree.all.filter(f => isWithin(folderKey(f.path), node.path)).map(f => f.depth)) - node.depth;
+  return parts.length + below > FOLDER_DEPTH ? FOLDER_TOO_DEEP : undefined;
+}
+
+/**
+ * Renames or moves a folder: `from` becomes `to`, with the folders in it and every script in
+ * them. The folder it leaves stays, also when it is empty then. `error` says why it was not done.
+ */
+export function moveFolder(file: ScriptsFile, from: string, to: string, now: number): { file: ScriptsFile; error?: string } {
+  const error = moveFolderProblem(file, from, to);
+  if (error) {
+    return { file, error };
+  }
+  const tree = folderTree(file);
+  const node = findFolder(tree, from)!;
+  const parts = folderParts(to);
+  // the folder it goes into, written the way it is written already
+  const target = [...folderParts(findFolder(tree, parts.slice(0, -1).join('/'))?.path ?? parts.slice(0, -1).join('/')), parts[parts.length - 1]];
+  if (target.join('/') === node.path) {
+    return { file };
+  }
+  const levels = folderParts(node.path).length;
+  const moved = (path: string) => [...target, ...folderParts(path).slice(levels)].join('/');
+  const scripts = file.scripts.map(s => (isWithin(folderKey(cleanFolderPath(s.folder)), node.path) ? inFolder(s, moved(cleanFolderPath(s.folder)), now) : s));
+  const { notes, gone } = notesOf(file);
+  // where every folder of it went, for a computer that still knows them by their old paths
+  const went = new Map<string, { to: string; at: number }>();
+  for (const [key, move] of Object.entries(cleanMovedFolders(file.movedFolders))) {
+    // one that had gone into this folder before goes on with it
+    went.set(key, isWithin(folderKey(move.to), node.path) ? { to: moved(move.to), at: now } : move);
+  }
+  for (const f of tree.all) {
+    const key = folderKey(f.path);
+    if (isWithin(key, node.path) && folderKey(moved(f.path)) !== key) {
+      went.set(key, { to: moved(f.path), at: now });
+    }
+  }
+  for (const [key, [path, folder]] of [...notes]) {
+    if (!isWithin(key, node.path)) {
+      continue;
+    }
+    const next = moved(path);
+    if (folderKey(next) === key) {
+      notes.delete(key); // only its capitals change: nothing was deleted
+    } else {
+      forgetFolder(notes, gone, key, now);
+    }
+    noteFolder(notes, gone, next, Math.max(now, folder.updated + 1), folder.color);
+  }
+  // a folder that came back to a path it had left is there again: no note of having gone
+  for (const key of [...went.keys()]) {
+    if (folderKey(went.get(key)!.to) === key) {
+      went.delete(key);
+    }
+  }
+  const out = withNotes(file, scripts, notes, gone, Object.fromEntries(went));
+  return { file: keepFolders(out, [parentFolder(node.path)], now) };
+}
+
+/**
+ * Deletes a folder and the folders in it. No script is deleted: every script in them moves to
+ * the folder the deleted one was in (out of every folder, when it was in none).
+ */
+export function removeFolder(file: ScriptsFile, path: string, now: number): ScriptsFile {
+  const node = findFolder(folderTree(file), path);
+  if (!node) {
+    return file;
+  }
+  const parent = parentFolder(node.path);
+  const scripts = file.scripts.map(s => (isWithin(folderKey(cleanFolderPath(s.folder)), node.path) ? inFolder(s, parent, now) : s));
+  const { notes, gone } = notesOf(file);
+  for (const key of [...notes.keys()]) {
+    if (isWithin(key, node.path)) {
+      forgetFolder(notes, gone, key, now);
+    }
+  }
+  return keepFolders(withNotes(file, scripts, notes, gone), [parent], now);
 }
 
 /**
@@ -679,4 +1199,10 @@ export function offeredFirst(
 ): { favorites: Script[]; recent: Script[] } {
   const favorites = groupScripts(all).favorites.filter(fits);
   return { favorites, recent: n > 0 ? recentScripts(recent, pool, host, n, new Set(favorites.map(s => s.id))).filter(fits) : [] };
+}
+
+/** True when a scripts file has something worth carrying to another place: scripts, folders (also empty ones, with their colors), or a note of what was deleted. */
+export function holdsAnything(file: ScriptsFile): boolean {
+  return file.scripts.length > 0 || Object.keys(file.deleted ?? {}).length > 0 || Object.keys(file.folders ?? {}).length > 0
+    || Object.keys(file.deletedFolders ?? {}).length > 0;
 }

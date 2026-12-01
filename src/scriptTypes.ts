@@ -68,7 +68,7 @@ export interface Script {
   id: string;
   name: string;
   description?: string;
-  /** one level of grouping in the lists; '' or missing = not in a folder */
+  /** the folder it is in, as a path with `/` between the levels (`Network/DNS`); '' or missing = not in a folder */
   folder?: string;
   tags?: string[];
   fav?: boolean;
@@ -98,12 +98,33 @@ export interface Script {
   updated: number;
 }
 
+/** The colors a folder of scripts can have. */
+export const FOLDER_COLORS = ['red', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'gray'] as const;
+export type FolderColor = (typeof FOLDER_COLORS)[number];
+
+/** What the file notes about a folder. A folder that only holds scripts and has no color needs no note. */
+export interface ScriptFolder {
+  color?: FolderColor;
+  /** when it was last changed, ms since 1970: the newer copy wins, as with a script */
+  updated: number;
+}
+
 /** The scripts file: `ssh-config-scripts.json`, kept next to the SSH config (or the shared file when sync is on). */
 export interface ScriptsFile {
   version: 1;
   scripts: Script[];
   /** ids deleted here, with when: so a script deleted on one computer does not come back from another */
   deleted?: Record<string, number>;
+  /** folders by their path (`Network/DNS`): the ones that have a color, and the ones that hold no script yet */
+  folders?: Record<string, ScriptFolder>;
+  /** paths of folders deleted or renamed here, in small letters, with when: so they do not come back from another computer */
+  deletedFolders?: Record<string, number>;
+  /**
+   * Folders renamed or moved here, by their old path in small letters, with where they went and when. Another computer
+   * that changes the folder under its old name (gives it a color) without knowing of the move then changes the folder
+   * it became, and the old name does not come back empty.
+   */
+  movedFolders?: Record<string, { to: string; at: number }>;
 }
 
 // ---------------------------------------------------------------- the Market catalog
@@ -173,6 +194,11 @@ export interface CatalogCommand {
   danger: Danger;
   interactive: boolean;
   note?: string;
+  /**
+   * Set on a prompt for an AI assistant: the words the assistant is given. Such an entry has no
+   * command text of its own in the catalog: `cmd` is made from the prompt (`promptCommand`).
+   */
+  prompt?: string;
 }
 
 export interface CatalogGroup {

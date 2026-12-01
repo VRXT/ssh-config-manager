@@ -42,10 +42,13 @@ OpenSSH ignores, so `ssh`, Remote-SSH and every other tool keep working exactly 
 - **Server status**: a small green or red dot on every host's icon shows whether the server is up right now
 - **Test Connection**: when a host will not connect, a checklist shows which step fails and how to fix it
 - **Scripts and a Market**: save the commands you run on your servers and run them on a host with one
-  click, or pick from 65 apps to install and over 100 ready-made commands, each in the form the server's
-  system needs
+  click, or pick from 80 apps to install and over 100 ready-made commands, each in the form the server's
+  system needs. Keep your scripts in folders inside folders, each with a color
+- **AI Prompts**: 58 ready-made tasks for Claude Code or Codex on a server (health check, slow
+  network, security review, what fills the disk). They look and report, and change nothing by themselves
 - **Keyboard shortcuts** for almost everything, shown in the menus
-- **A setup wizard** on first run and a **settings page** you can open any time
+- **A setup wizard** on first run, a short **What's New** tour after an update that brought features,
+  and a **settings page** you can open any time
 
 ## Get started in a minute
 
@@ -60,6 +63,15 @@ is optional, and you can run it again whenever you like: **⋯ → Setup Wizard*
 Your existing `~/.ssh/config` is listed right away. Nothing is converted, and nothing is written until
 you change something. Prefer VS Code's own checklist? The main steps are on the **Get Started** page
 (**SSH Manager: Open the Get Started Guide**).
+
+**After an update** that brought new features, a short tour opens by itself, once: only the steps that
+are new, each with a button to try it. It is **SSH Manager: What's New** afterwards, also under
+**⋯ → What's New** in the Hosts panel and in **Settings → Setup & help**.
+
+**Something wrong, or an idea?** **SSH Manager: Send Feedback…** (also **⋯ → Send Feedback…** and
+**Settings → Setup & help**) opens a new issue on GitHub in your browser. Only the versions of the
+extension and the editor and the name of your system (macOS, Windows, Linux) are filled in; nothing
+about your hosts.
 
 ## Folders
 
@@ -114,6 +126,13 @@ with no folder and no file open, which is the moment you are about to go somewhe
 - What the server runs (Ubuntu 24.04, Alpine 3.20, …) is shown on the host once it is known
 - Click **up** or **down** in the banner to see only those hosts; click a folder's name to fold it away
   (the page remembers which ones)
+- A checkbox under the numbers, **Open this page when a window has no folder or connection open**:
+  ticked, the page opens by itself in an empty window; not ticked, only when you ask for it
+- A **quote of the day** under the banner: one line from Developer Excuses or Programming Excuses,
+  new every day. Your editor never contacts the two sites: the extension's repository on GitHub
+  collects one line from each twice a day, and the page reads that one small file from GitHub, at
+  most once a day. Until it was read for the first time, or on a day without a connection, the page
+  shows one of a few lines of the extension's own
 
 | Key | |
 |---|---|
@@ -126,8 +145,9 @@ with no folder and no file open, which is the moment you are about to go somewhe
 | `Esc` | Clear the search and the up / down filter |
 
 **Make it yours** in **Settings → Home page**: when it opens (no folder open, every window, or never),
-what a click does, a compact size with one line per host, the banner on or off, and how many recent
-hosts to show. It never opens by itself in a window that is already connected to a server.
+what a click does, a compact size with one line per host, the banner on or off, how many recent
+hosts to show, and the quote of the day (one of the two sites, a random one of them, or off: then
+nothing is asked for). It never opens by itself in a window that is already connected to a server.
 
 Open it any time with **SSH Manager: Home** in the Command Palette, or **⋯ → Home** in the Hosts panel.
 
@@ -284,9 +304,15 @@ password, and changes nothing unless you press a fix button.
 
 **Scripts** are the commands you keep typing on your servers, saved once: restart the web server, see
 what fills the disk, deploy the app. Pick a host, pick a script, and a terminal opens to that host and
-runs it. The **Market** is a catalog that comes with the extension: 65 apps to install (Docker, nginx,
+runs it. The **Market** is a catalog that comes with the extension: 80 apps to install (Docker, nginx,
 PostgreSQL, Node.js, Tailscale, …) and over 100 ready-made commands (disk, services, logs, Docker,
-Git, certificates, …), each with the right commands for the system the server runs.
+Git, certificates, …), each with the right commands for the system the server runs. A third tab,
+**AI Prompts**, holds 58 ready-made prompts for an AI assistant (health check, network, performance,
+security, logs, Docker, web servers, databases, backups, code): **Run on…** starts Claude Code on the
+server, or Codex when Claude Code is not there, and gives it the prompt. Both assistants can be
+installed from the Market. Every prompt ends with the same rules (only read and report, change
+nothing, print no secrets, ask before any fix), and the assistant asks before it runs a command that
+is more than reading. What it reads on the server is sent to Anthropic or OpenAI.
 
 **Run a script on a host**: press the **bolt** on a host's row in the Hosts panel. A menu opens right
 there:
@@ -353,6 +379,22 @@ this computer, also in a window that is connected to a remote.
   **Leave Them There**. An answer goes for every window, and when another window or your sync app
   brought the scripts over while the question was open, there is nothing left to ask. If it cannot
   be done at that moment, you are told where your scripts still are, and it is tried again by itself
+
+### Folders for your scripts
+
+A folder can be inside another folder, up to four levels: write `Network/DNS` in a script's **Folder**
+box, or make the folders in the Scripts list.
+
+- **New Folder** is the button at the top of the Scripts list. A right-click on a folder has **New
+  Subfolder…**, **Rename Folder…**, **Set Folder Color…** and **Delete Folder…**
+- A folder can have one of eight **colors**: it shows on the folder's icon in the list and as a dot
+  on the Scripts page. A folder can also be empty
+- **Drag** scripts, several at once, onto a folder to move them, or onto the empty part of the list
+  to take them out; drag a folder onto another folder to put it inside
+- Renaming or moving a folder takes its folders and scripts along. **Deleting a folder never deletes
+  a script**: it asks first, and the scripts move to the folder it was in
+- The number next to a folder counts the scripts in its subfolders too
+- Folders and their colors are kept in the scripts file and sync like scripts do
 
 ### The Scripts list, beside your terminal
 
@@ -442,7 +484,7 @@ works while the system is not known: it then finds the package manager on the se
 
 ### The Market
 
-**SSH Manager: Market** opens the catalog: **Apps** and **Commands**, a search box, and a **For**
+**SSH Manager: Market** opens the catalog: **Apps**, **Commands** and **AI Prompts**, a search box, and a **For**
 selector that aims it at one of your hosts (or at a system by name). An app shows every way to install
 it on that system (the system's own package, the vendor's repository, a container, …) with the exact
 commands, and buttons to **Install on…**, **Check if Installed**, **Uninstall…**, **Copy**, or **Add
@@ -450,10 +492,10 @@ to My Scripts** to keep an editable copy. **Check if Installed** only looks and 
 server: its dialog shows the one command it asks with (`git --version`, say), and the answer appears
 in a terminal.
 
-Every built-in app has a picture. 39 of the 65 built-in apps show a logo: 35 come from the free
+Every built-in app has a picture. 39 of the 80 built-in apps show a logo: 35 come from the free
 [Simple Icons](https://simpleicons.org) set (for Prometheus node_exporter it is the logo of the
 Prometheus project), and 4 are the project's own logo, taken from a repository of the project or of
-its maker under the open licence there. The other 26 show an outline icon that says what the tool
+its maker under the open licence there. The other 41 show an outline icon that says what the tool
 does: the tool has no logo of its own, or its logo was left out because the rules of its owner ask
 for permission, no licence is named for the file, the rules could not be read, or the logo cannot be
 read at this size. Every ready-made command has an icon of its own. The pictures are part of the
@@ -537,6 +579,26 @@ that is connected to a remote). A catalog at an address is read when you open th
 lists (**Install an App…**, **Ready-Made Commands…**) or this part of the settings, not when you show
 a host's scripts (**Show Scripts Here**, or its **Run Script…** list).
 
+### AI Prompts
+
+The third tab of the Market: 58 ready-made prompts for an AI assistant that runs on the server, in ten
+groups: health check, network, performance and tuning, security review, logs and errors, Docker and
+containers, web servers, databases, disk and backups, code and deploys. "Find out why the server is
+slow", "Review the firewall rules", "What fills the disk", "Why does a container keep restarting".
+
+- **Run on…** starts **Claude Code** on the server, or **Codex** when Claude Code is not there, and
+  gives it the prompt. One of the two has to be installed on the server: both are in the Market under
+  **Apps → AI**. **Add to My Scripts** keeps an editable copy, **Copy Prompt** puts the words on the
+  clipboard
+- **Every prompt ends with the same rules**, added by the extension, so a catalog cannot leave them
+  out: only read and report; do not change, install, update, restart, stop or delete anything; do
+  not print passwords, keys or tokens; explain a fix and ask before doing it
+- A prompt never runs as root and has no command of its own: a catalog can only give the words
+- The assistant itself asks you before it runs a command that is more than reading
+- **What it reads on the server is sent to the company that runs it** (Anthropic or OpenAI), and
+  its use is billed to your account with them. The card of every prompt says so, and shows the
+  prompt and the exact command that starts the assistant
+
 ### What runs, and when you are asked
 
 - **You see the command first.** Before a script runs, a dialog shows the host, its system and the
@@ -566,12 +628,6 @@ a host's scripts (**Show Scripts Here**, or its **Run Script…** list).
   the lookup of a server's system, catalog updates and the catalogs of your own are read from your own
   user settings only. The settings of a workspace or of a remote machine do not count for them
 
-**Not tried yet.** Everything above was built and tested with macOS and Linux as the computer you work
-on, and with servers that run a Unix shell. A **Windows server** (commands go to PowerShell over ssh)
-and **Windows as the computer you work on** have code and tests of their own, but nobody has run them
-for real yet. If something is off there, the log (**SSH Manager: Show Log**) and an issue on GitHub
-help.
-
 ## Settings
 
 Every option on one page: **⋯ → Settings** in the Hosts panel, or **SSH Manager: Open Settings**.
@@ -590,6 +646,7 @@ file to your other computers. A few belong to the computer and live in VS Code's
 | `sshManager.startPage.open` | `emptyWindow` | When the home page opens by itself: `emptyWindow`, `always` or `never` |
 | `sshManager.startPage.click` | `panel` | What a click on the home page does: `panel` (same as the Hosts panel), `newWindow`, `window` or `terminal` |
 | `sshManager.startPage.density` | `comfortable` | `comfortable` or `compact` (one line per host) |
+| `sshManager.startPage.quote` | `random` | The quote of the day on the home page: `off`, `random`, `developerExcuses` or `programmingExcuses`. Read once a day from the extension's repository on GitHub; the editor never contacts the two sites |
 | `sshManager.startPage.banner` | `true` | The picture and totals at the top of the home page |
 | `sshManager.startPage.recent` | `8` | How many recent hosts the home page shows: `0`, `4`, `8` or `12` |
 | `sshManager.scripts.location` | `terminal` | Where the Scripts list sits: `terminal` (next to the terminal), `panel` (a tab of its own) or `sidebar` |
@@ -769,7 +826,7 @@ Issues and pull requests are welcome at
 
 ## License
 
-[MIT](LICENSE) © Mushari Alshqar
+[MIT](LICENSE) © Mushari Alshqar (VRXT)
 
 The host icons with a status dot and the icons of the Market's commands and apps are drawn from the
 shapes of [Codicons](https://github.com/microsoft/vscode-codicons) © Microsoft Corporation, licensed

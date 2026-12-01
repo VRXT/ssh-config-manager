@@ -19,6 +19,19 @@ button.stat:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .slim { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 18px; }
 .slim h1 { margin: 0; font-size: 1.5em; }
 .slim .stats { margin: 0; }
+/* the quote of the day, between the header and the search box */
+.quote { margin: 14px 2px 0; color: var(--muted); font-size: .96em; line-height: 1.45; overflow-wrap: anywhere; }
+.quote .qtext { font-style: italic; color: var(--vscode-foreground); }
+.quote .qmark { opacity: .6; }
+.quote .qfrom { white-space: nowrap; font-size: .92em; }
+/* the checkbox under the numbers: whether the page opens by itself in an empty window */
+.keepopen { display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; font-size: .92em; cursor: pointer; color: rgba(255,255,255,.86); }
+.keepopen input { width: 15px; height: 15px; margin: 0; accent-color: #6ea8ff; cursor: pointer; flex: 0 0 auto; }
+.keepopen input:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.keepopen .kmuted { opacity: .7; }
+.slim .keepopen { margin: 0 0 0 auto; color: var(--muted); }
+.slim .keepopen input { accent-color: var(--accent); }
+.slim .keepopen input:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
 .slim .stat { background: var(--card); color: var(--vscode-foreground); border-color: var(--line); }
 .slim button.stat:hover { background: var(--hover); }
 .slim button.stat[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
@@ -136,7 +149,7 @@ button.stat:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 }
 @media (max-width: 640px) {
   .home { padding: 14px 14px 32px; }
-  .banner { height: 170px; }
+  .banner { height: auto; min-height: 170px; }
   .banner .shade { background: rgba(7,28,61,.8); }
   .find { flex-wrap: wrap; }
   .find input { flex-basis: 100%; }

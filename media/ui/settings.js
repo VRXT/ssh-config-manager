@@ -51,6 +51,8 @@ function homeBlock(S) {
         seg([{ v: 'comfortable', l: 'Comfortable' }, { v: 'compact', l: 'Compact' }], h.density, v => set('density', v))),
       item('Recent hosts', 'How many of the hosts you connected to last are shown first.',
         seg([{ v: '0', l: 'Off' }, { v: '4', l: '4' }, { v: '8', l: '8' }, { v: '12', l: '12' }], String(h.recent), v => set('recent', Number(v)))),
+      item('Quote of the day', 'One line under the banner, new every day. It is read from the extension’s own page on GitHub, which collects it from the two sites: your editor never contacts them.',
+        selectBox([{ v: 'off', l: 'Off' }, { v: 'random', l: 'Random (one of the two)' }, { v: 'developerExcuses', l: 'Developer Excuses' }, { v: 'programmingExcuses', l: 'Programming Excuses' }], h.quote, v => set('quote', v), { 'aria-label': 'Quote of the day' })),
       item('Forget recent hosts', h.recentCount ? h.recentCount + (h.recentCount === 1 ? ' host is' : ' hosts are') + ' remembered on this computer.' : 'Nothing is remembered yet.',
         btn('Clear', () => send('command', { id: 'sshManager.clearRecentHosts' }), 'ghost'))),
     note('Favorites come first', 'Star a host on the page (hover it and press ☆) or in the Hosts panel, and it is pinned to the top. Folders can be folded away by clicking their name.', true),
@@ -169,7 +171,9 @@ function helpBlock(S) {
     card(
       item('Setup wizard', 'Walks through folders, the Remote-SSH list, backups, sync, keys, scripts, the Market and shortcuts, step by step. You can run it as often as you like.', btn('Run the Wizard', () => send('command', { id: 'sshManager.wizard' }))),
       item('Guide in VS Code', 'The main topics as a checklist on VS Code’s own Get Started page.', btn('Open the Guide', () => send('command', { id: 'sshManager.walkthrough' }), 'ghost')),
-      item('The config file', 'Everything this extension stores is a plain comment in your SSH config. Have a look.', btn('Open Config File', () => send('command', { id: 'sshManager.openConfig' }), 'ghost'))),
+      item('The config file', 'Everything this extension stores is a plain comment in your SSH config. Have a look.', btn('Open Config File', () => send('command', { id: 'sshManager.openConfig' }), 'ghost')),
+      item('What’s new', 'A short tour of what the last update brought.', btn('What’s New', () => send('command', { id: 'sshManager.whatsNew' }), 'ghost')),
+      item('Feedback', 'Report a problem or suggest an idea. It opens a new issue on GitHub in your browser; nothing about your hosts is filled in.', btn('Send Feedback…', () => send('command', { id: 'sshManager.feedback' }), 'ghost'))),
     el('p', { class: 'muted small' }, 'SSH Config Manager ' + S.version),
   ];
 }

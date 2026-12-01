@@ -17,6 +17,13 @@
 .sp-list .rows { flex: 1 1 auto; overflow: auto; padding: 0 8px 10px; }
 .sp-list .where { margin: 14px 8px 4px; }
 .sp-list .group:first-child .where { margin-top: 6px; }
+/* a folder in a folder: its name and its scripts stand further in, a step for every level */
+.sp-list .group.d2 { margin-left: 14px; } .sp-list .group.d3 { margin-left: 28px; } .sp-list .group.d4 { margin-left: 42px; }
+.sp-list .group.d2 .where, .sp-list .group.d3 .where, .sp-list .group.d4 .where { margin-top: 8px; }
+/* the color of a folder; pink and gray are not among the colors of the Market */
+.c-pink { --c: var(--vscode-terminal-ansiBrightMagenta, #d670d6); } .c-gray { --c: var(--vscode-terminal-ansiBrightBlack, #808080); }
+.fdot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--c); margin-right: 6px; }
+@media (forced-colors: active) { .fdot { forced-color-adjust: none; outline: 1px solid CanvasText; } }
 .sp-list .none { padding: 16px 8px; }
 .sp-list .bottom { border-top: 1px solid var(--line); padding: 10px 14px 12px; }
 .sp-list .bottom .row { gap: 4px 14px; }

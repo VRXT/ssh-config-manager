@@ -221,3 +221,43 @@ export function buildStartModel(
     down: everything.filter(h => h.status === 'down').length,
   };
 }
+
+/** Where it is kept which version's tour of new features this profile was shown. */
+export const NEWS_KEY = 'whatsNew.seen';
+/** The last version that brought features worth a tour, as `major.minor`. Raise it together with the steps of the tour (wizard.js). */
+export const NEWS_VERSION = '0.9';
+
+/**
+ * True when the tour of what is new has to be shown: nothing was kept yet (the extension was used
+ * before this version), or what was kept is an older version. Never for a newer or an unreadable one.
+ */
+export function newsToShow(seen: unknown, current: string = NEWS_VERSION): boolean {
+  if (seen === undefined || seen === null) {
+    return true;
+  }
+  const parts = (v: unknown) => (typeof v === 'string' && /^\d{1,4}\.\d{1,4}$/.test(v) ? v.split('.').map(Number) : undefined);
+  const [a, b] = [parts(seen), parts(current)];
+  return !!a && !!b && (a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]));
+}
+
+/**
+ * The address of a new issue with its first lines written: what the issue is about is left to the user.
+ * `about` holds versions only.
+ */
+export function feedbackUrl(issues: string, kind: 'bug' | 'idea', about: string): string {
+  const body = kind === 'bug'
+    ? `**What happened**\n\n\n**What you expected**\n\n\n**Steps to see it**\n1. \n\n---\n${about}\n\n_Please leave out host names, addresses and keys._`
+    : `**The idea**\n\n\n**What it would help with**\n\n\n---\n${about}`;
+  return `${issues}/new?labels=${kind === 'bug' ? 'bug' : 'enhancement'}&body=${encodeURIComponent(body)}`;
+}
+
+/** What the checkbox of the home page makes of the setting: ticked keeps "always" and else is "emptyWindow", not ticked is "never". */
+export function openOnStartMode(now: StartMode, on: boolean): StartMode {
+  return on ? (now === 'always' ? 'always' : 'emptyWindow') : 'never';
+}
+
+/** The system this computer runs, by the name people call it: Node says `darwin` for macOS and `win32` for Windows. */
+export function systemName(platform: string): string {
+  const names: Record<string, string> = { darwin: 'macOS', win32: 'Windows', linux: 'Linux', freebsd: 'FreeBSD', openbsd: 'OpenBSD', netbsd: 'NetBSD' };
+  return Object.prototype.hasOwnProperty.call(names, platform) ? names[platform] : platform;
+}

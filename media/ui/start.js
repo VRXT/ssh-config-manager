@@ -228,13 +228,36 @@ function stats() {
     m.down ? pill('down', `${m.down} down`, 'bad') : null);
 }
 
+/**
+ * The checkbox under the numbers: whether this page opens by itself in a window that has no folder open and is not
+ * connected to a server. It is the setting `startPage.open` in two words: ticked is "emptyWindow" ("always" stays as it
+ * is, and is said), not ticked is "never".
+ */
+function keepOpen() {
+  const on = S.opts.open !== 'never';
+  const box = el('input', { type: 'checkbox', id: 'keepopen', onchange: e => send('openOnStart', { on: e.target.checked }) });
+  box.checked = on;
+  return el('label', { class: 'keepopen', for: 'keepopen', title: 'The same as Settings → Home page → When it opens' },
+    box, el('span', {}, 'Open this page when a window has no folder or connection open', S.opts.open === 'always' ? el('span', { class: 'kmuted' }, ' (now: in every window)') : null));
+}
+
+/** The quote of the day, when there is one: its words as text, and the site it is from. */
+function quote() {
+  const q = S.quote;
+  if (!q || typeof q.text !== 'string') return [];
+  return [el('p', { class: 'quote', title: 'Quote of the day. Change or switch it off under Home page settings.' },
+    el('span', { class: 'qmark', 'aria-hidden': 'true' }, '“'), el('span', { class: 'qtext' }, q.text), el('span', { class: 'qmark', 'aria-hidden': 'true' }, '”'),
+    // a line of one of the two sites names it; one of the extension's own stands alone
+    q.from ? el('span', { class: 'qfrom' }, ' — ' + q.from) : null)];
+}
+
 function header() {
   if (!S.opts.banner) {
-    return el('div', { class: 'slim' }, el('h1', {}, 'SCM Home'), stats());
+    return el('div', { class: 'slim' }, el('h1', {}, 'SCM Home'), stats(), keepOpen());
   }
   return el('div', { class: 'banner' },
     el('img', { src: S.art.banner, alt: '' }), el('div', { class: 'shade' }),
-    el('div', { class: 'txt' }, el('h1', {}, 'SCM Home'), el('p', {}, 'Pick a server and you are in.'), stats()));
+    el('div', { class: 'txt' }, el('h1', {}, 'SCM Home'), el('p', {}, 'Pick a server and you are in.'), stats(), keepOpen()));
 }
 
 function foot() {
@@ -253,6 +276,7 @@ function render() {
     built = true;
     app.replaceChildren(el('div', { class: 'home', id: 'home' },
       el('div', { id: 'header' }),
+      el('div', { id: 'quote' }),
       el('div', { class: 'find' },
         el('input', { id: 'q', type: 'text', value: query, placeholder: 'Search hosts by name, address, tag, folder or provider', 'aria-label': 'Search hosts', spellcheck: 'false', autocomplete: 'off',
           oninput: e => { query = e.target.value; keep(); render(); } }),
@@ -271,6 +295,7 @@ function render() {
   const focusedAct = home && active !== home ? active.dataset.act : '';
   document.getElementById('home').className = 'home ' + S.opts.density;
   document.getElementById('header').replaceChildren(header());
+  document.getElementById('quote').replaceChildren(...quote());
   document.getElementById('hint').textContent = `Search, then Enter: ${DOES[S.primary]} · ${S.mac ? '⌘' : 'Ctrl'}+Enter: terminal`;
   document.getElementById('list').replaceChildren(...[list()].flat(Infinity).filter(Boolean));
   document.getElementById('foot').replaceChildren(...foot());

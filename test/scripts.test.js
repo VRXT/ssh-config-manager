@@ -671,16 +671,22 @@ test('the keys are tried from the package manager down to "default"', () => {
 });
 
 test('a shell on this computer at its prompt: the plain text is typed, not the program that finds the system out', () => {
-  // what `ps -o pgid=,tpgid=,comm= -p <pid>` says: the shell's own group is the one the terminal talks to
-  assert.strictEqual(e.shellAtPrompt('52863 52863 /bin/zsh\n'), 'zsh');
-  assert.strictEqual(e.shellAtPrompt('  812   812 -zsh\n'), 'zsh', 'a login shell');
-  assert.strictEqual(e.shellAtPrompt('\n 4100  4100 bash\n'), 'bash');
-  assert.strictEqual(e.shellAtPrompt('52863 60111 /bin/zsh\n'), undefined, 'ssh, tmux or another program is in front');
-  assert.strictEqual(e.shellAtPrompt('52863 0 /bin/zsh\n'), undefined, 'no terminal');
-  assert.strictEqual(e.shellAtPrompt('0 0 /bin/zsh\n'), undefined);
-  assert.strictEqual(e.shellAtPrompt('700 700 /usr/bin/python3\n'), undefined, 'not a shell');
-  assert.strictEqual(e.shellAtPrompt(''), undefined);
-  assert.strictEqual(e.shellAtPrompt('ps: no such process'), undefined);
+  // what `ps -A -o pid=,pgid=,tpgid=,comm=` says: the shell's own group is the one the terminal talks to, and nothing else is in it
+  const others = '    1     1     0 /sbin/launchd\n  900   900   900 -zsh\n';
+  assert.strictEqual(e.shellAtPrompt(others + '52863 52863 52863 /bin/zsh\n', 52863), 'zsh');
+  assert.strictEqual(e.shellAtPrompt(others + '  812   812   812 -zsh\n', 812), 'zsh', 'a login shell');
+  assert.strictEqual(e.shellAtPrompt('\n 4100  4100  4100 bash\n', 4100), 'bash');
+  assert.strictEqual(e.shellAtPrompt(others + '52863 52863 60111 /bin/zsh\n60111 60111 60111 ssh\n', 52863), undefined, 'ssh, tmux or another program is in front');
+  // a shell that was started to run something (bash -c 'ssh host', a launcher script) keeps it in its own group: that is no prompt
+  assert.strictEqual(e.shellAtPrompt(others + '52863 52863 52863 bash\n52870 52863 52863 ssh\n', 52863), undefined, 'ssh shares the group of the shell');
+  // a job in the background has a group of its own, and does not count
+  assert.strictEqual(e.shellAtPrompt(others + '52863 52863 52863 /bin/zsh\n52900 52900 52863 sleep\n', 52863), 'zsh');
+  assert.strictEqual(e.shellAtPrompt('52863 52863 0 /bin/zsh\n', 52863), undefined, 'no terminal');
+  assert.strictEqual(e.shellAtPrompt('0 0 0 /bin/zsh\n', 0), undefined);
+  assert.strictEqual(e.shellAtPrompt('700 700 700 /usr/bin/python3\n', 700), undefined, 'not a shell');
+  assert.strictEqual(e.shellAtPrompt(others, 52863), undefined, 'the shell is not in the list');
+  assert.strictEqual(e.shellAtPrompt('', 1), undefined);
+  assert.strictEqual(e.shellAtPrompt('ps: no such process', 1), undefined);
 
   // the script of the Market that showed it: one text for Linux, one for every other system
   const net = script({ body: 'ifconfig', variants: { linux: 'ip -brief address 2>/dev/null || ip address' } });
@@ -1376,6 +1382,290 @@ test('folders, favorites and the order of the lists', () => {
   assert.deepStrictEqual(g.loose.map(x => x.name), ['alpha', 'Beta', 'Zeta']);
   assert.deepStrictEqual(g.folders.map(f => [f.name, f.scripts.map(x => x.name)]), [['Databases', ['Backup']], ['web', ['script 2', 'Script 10']]]);
   assert.deepStrictEqual(m.groupScripts([]), { favorites: [], loose: [], folders: [] });
+});
+
+test('a folder is a path: every name is cleaned, empty ones are dropped, and four levels is the deepest', () => {
+  assert.strictEqual(m.cleanFolderPath(' Network / DNS '), 'Network/DNS');
+  assert.strictEqual(m.cleanFolderPath('//a///b/'), 'a/b');
+  assert.strictEqual(m.cleanFolderPath('a\tb\n/c'), 'a b/c');
+  assert.strictEqual(m.cleanFolderPath('a/b/c/d/e/f'), 'a/b/c/d', 'what is deeper than the deepest level is left off');
+  assert.strictEqual(m.cleanFolderPath('x'.repeat(70) + '/y'), 'x'.repeat(m.FOLDER_MAX) + '/y', 'the limit is for each name');
+  assert.deepStrictEqual([' / ', '', undefined, 7, null].map(m.cleanFolderPath), ['', '', '', '', '']);
+  assert.deepStrictEqual([m.folderName('Network/DNS'), m.parentFolder('Network/DNS'), m.parentFolder('Network'), m.folderName('')], ['DNS', 'Network', '', '']);
+  assert.strictEqual(m.FOLDER_DEPTH, 4);
+  // a script gets its folder cleaned on the way in; a folder of one level reads as it always did
+  assert.strictEqual(m.cleanScript({ name: 'Dig', body: 'dig', folder: ' Network // DNS /' }, 1).folder, 'Network/DNS');
+  assert.strictEqual(m.cleanScript({ name: 'Dig', body: 'dig', folder: 'Databases' }, 1).folder, 'Databases');
+  assert.strictEqual(m.cleanScript({ name: 'Dig', body: 'dig', folder: ' / ' }, 1).folder, undefined);
+  const old = '{\n  "version": 1,\n  "scripts": [\n    {\n      "id": "s_1",\n      "name": "Backup",\n      "folder": "Databases",\n      "body": "pg_dump",\n      "updated": 5\n    }\n  ]\n}\n';
+  assert.strictEqual(m.serializeScriptsFile(m.parseScriptsFile(old).file), old, 'a file from before is written back as it was');
+});
+
+test('folders in folders: the list is a tree, a folder counts what is in its folders, and an empty folder is there', () => {
+  const s = (name, folder, fav) => ({ id: 's_' + name.replace(/\W/g, ''), name, folder, fav, body: 'x', updated: 1 });
+  const file = {
+    version: 1,
+    scripts: [s('dig', 'Network/DNS'), s('ping', 'network'), s('trace', 'Network/dns', true), s('top'), s('certs', 'Web/TLS/Certs')],
+    folders: { Network: { color: 'blue', updated: 5 }, 'Empty/Inner': { updated: 5 }, 'Web/TLS': { color: 'mauve', updated: 5 } },
+  };
+  const tree = m.folderTree(file);
+  assert.deepStrictEqual(tree.all.map(f => [f.path, f.depth, f.count, f.color]), [
+    ['Empty', 1, 0, undefined], ['Empty/Inner', 2, 0, undefined],
+    ['Network', 1, 3, 'blue'], ['Network/DNS', 2, 2, undefined],
+    ['Web', 1, 1, undefined], ['Web/TLS', 2, 1, undefined], ['Web/TLS/Certs', 3, 1, undefined],
+  ]);
+  assert.deepStrictEqual(tree.folders.map(f => f.name), ['Empty', 'Network', 'Web']);
+  const network = tree.folders[1];
+  assert.deepStrictEqual([network.scripts.map(x => x.name), network.folders.map(f => f.name), network.folders[0].scripts.map(x => x.name)], [['ping'], ['DNS'], ['dig', 'trace']]);
+  assert.deepStrictEqual([tree.loose.map(x => x.name), tree.favorites.map(x => x.name)], [['top'], ['trace']]);
+  assert.deepStrictEqual(m.folderPaths(file), tree.all.map(f => f.path));
+  // the flat lists (a host's rows, the lists to pick from) keep working: a folder is named by its whole path
+  assert.deepStrictEqual(m.groupScripts(file.scripts).folders.map(f => [f.name, f.scripts.map(x => x.name)]), [['network', ['ping']], ['Network/DNS', ['dig', 'trace']], ['Web/TLS/Certs', ['certs']]]);
+  assert.deepStrictEqual(m.folderTree(m.emptyScriptsFile()), { favorites: [], loose: [], folders: [], all: [] });
+});
+
+test('what the file notes about folders: only the known colors, always in the same order, and read back as written', () => {
+  assert.deepStrictEqual(t.FOLDER_COLORS, ['red', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'gray']);
+  const text = JSON.stringify({
+    version: 1,
+    scripts: [],
+    folders: {
+      'web ': { color: 'green', updated: 3 }, Web: { color: 'red', updated: 9 }, ' Network / DNS ': { color: 'BLUE', updated: 2.7 }, Tools: { color: 'pink' },
+      constructor: { color: 'gray', updated: 4 }, 'a/b/c/d/e': { updated: 1 }, '/': { updated: 1 }, Odd: 'red', Bad: { color: ['red'], updated: -1 },
+    },
+    deletedFolders: { 'Old/Stuff': 7, ' old / stuff ': 9, x: 'soon', '': 3 },
+  });
+  const read = m.parseScriptsFile(text);
+  assert.strictEqual(read.problem, undefined);
+  assert.deepStrictEqual(read.file.folders, { Bad: { updated: 1 }, constructor: { color: 'gray', updated: 4 }, 'Network/DNS': { updated: 2 }, Tools: { color: 'pink', updated: 1 }, Web: { color: 'red', updated: 9 } },
+    'a color that is none is left out, a folder written twice keeps its newer note, a path that is none or too deep is dropped');
+  assert.deepStrictEqual(Object.keys(read.file.folders), ['Bad', 'constructor', 'Network/DNS', 'Tools', 'Web']);
+  assert.deepStrictEqual(read.file.deletedFolders, { 'old/stuff': 9 });
+  const written = m.serializeScriptsFile(read.file);
+  assert.strictEqual(m.serializeScriptsFile(m.parseScriptsFile(written).file), written);
+  assert.deepStrictEqual(Object.keys(JSON.parse(written)), ['version', 'scripts', 'folders', 'deletedFolders']);
+  // the same notes in another order give the same text
+  const turned = { ...read.file, folders: Object.fromEntries(Object.entries(read.file.folders).reverse()) };
+  assert.strictEqual(m.serializeScriptsFile(turned), written);
+  // a file without folders has no word about them
+  assert.strictEqual(m.serializeScriptsFile({ version: 1, scripts: [], folders: {}, deletedFolders: {} }), '{\n  "version": 1,\n  "scripts": []\n}\n');
+  // saving, deleting and copying a script leave the notes alone
+  const one = m.upsertScript(read.file, script({ id: 's_1', body: 'date' }), 50);
+  const copy = m.duplicateScript(one, 's_1', 60).file;
+  for (const file of [one, copy, m.removeScript(copy, 's_1', 70)]) {
+    assert.deepStrictEqual([file.folders, file.deletedFolders], [read.file.folders, read.file.deletedFolders]);
+  }
+});
+
+test('two copies of the file merge folder by folder: the newer note wins, and a deleted folder does not come back', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const now = 1000 * DAY;
+  const a = { version: 1, scripts: [], folders: { Net: { color: 'red', updated: 10 }, Old: { updated: now - 3 * DAY }, Again: { color: 'green', updated: now - DAY }, 'Only A': { updated: 4 } } };
+  const b = {
+    version: 1, scripts: [],
+    folders: { net: { color: 'blue', updated: 20 }, Again: { updated: now - 5 * DAY } },
+    deletedFolders: { old: now - 2 * DAY, again: now - 2 * DAY, ancient: now - 91 * DAY },
+  };
+  const merged = m.mergeScriptsFiles(a, b, now);
+  assert.deepStrictEqual(merged.folders, { Again: { color: 'green', updated: now - DAY }, net: { color: 'blue', updated: 20 }, 'Only A': { updated: 4 } },
+    'the newer color wins, a folder deleted on the other computer is gone, one that was changed after that is back');
+  assert.deepStrictEqual(merged.deletedFolders, { old: now - 2 * DAY }, 'a deletion older than 90 days is forgotten, and one that was overruled too');
+  assert.strictEqual(m.serializeScriptsFile(m.mergeScriptsFiles(b, a, now)), m.serializeScriptsFile(merged), 'both computers end up with the same file');
+  // changed at the same moment on both sides: both still pick the same one
+  const left = { version: 1, scripts: [], folders: { Net: { color: 'red', updated: 7 } } };
+  const right = { version: 1, scripts: [], folders: { Net: { color: 'blue', updated: 7 } } };
+  assert.deepStrictEqual(m.mergeScriptsFiles(left, right, now), m.mergeScriptsFiles(right, left, now));
+  // merged again with the copy that still has the deleted folder: it stays away
+  assert.strictEqual(m.mergeScriptsFiles(merged, a, now).folders.Old, undefined);
+  // a folder that is deleted here and merged with a copy from before
+  const before = m.addFolder(m.emptyScriptsFile(), 'Tools', now - DAY);
+  const after = m.removeFolder(before, 'Tools', now);
+  assert.deepStrictEqual([after.folders, after.deletedFolders], [undefined, { tools: now }]);
+  assert.deepStrictEqual(m.mergeScriptsFiles(after, before, now).folders, undefined);
+  // made again after that: it is back, and nothing remembers the deletion
+  const again = m.addFolder(after, 'Tools', now);
+  assert.deepStrictEqual([again.folders, again.deletedFolders], [{ Tools: { updated: now + 1 } }, undefined]);
+  assert.deepStrictEqual(m.mergeScriptsFiles(again, after, now + 5).folders, { Tools: { updated: now + 1 } });
+});
+
+test('a folder outlives its last script, a folder with any name can be deleted for good, and a file of folders alone is not empty', () => {
+  const one = id => m.cleanScript({ id, name: id, body: 'x', folder: 'Network/DNS', updated: 1 });
+  const file = { version: 1, scripts: [one('s_aaaaaaaaaaaa')] };
+  // deleting the script, or putting it into another folder, leaves the folder it was in: deleting a folder is its own command
+  assert.deepStrictEqual(m.folderPaths(m.removeScript(file, 's_aaaaaaaaaaaa', 10)), ['Network', 'Network/DNS']);
+  assert.deepStrictEqual(m.folderPaths(m.upsertScript(file, { ...file.scripts[0], folder: 'Other' }, 10)), ['Network', 'Network/DNS', 'Other']);
+  // a change that leaves the folder as it is notes nothing
+  assert.strictEqual(m.upsertScript(file, { ...file.scripts[0], name: 'Renamed' }, 10).folders, undefined);
+  // while another script is still in it, nothing has to be noted either
+  const two = { version: 1, scripts: [one('s_aaaaaaaaaaaa'), one('s_bbbbbbbbbbbb')] };
+  assert.strictEqual(m.removeScript(two, 's_aaaaaaaaaaaa', 10).folders, undefined);
+
+  // a folder named like something every object has: its deletion is noted like any other, so another computer's copy does not bring it back
+  for (const name of ['__proto__', 'constructor', 'toString']) {
+    const had = { version: 1, scripts: [], folders: JSON.parse(`{"${name}":{"updated":5}}`) };
+    const gone = m.removeFolder(had, name, 100);
+    const after = gone.file || gone;
+    assert.deepStrictEqual(Object.keys(after.deletedFolders || {}), [name.toLowerCase()], name);
+    assert.deepStrictEqual(m.folderPaths(m.mergeScriptsFiles(after, had, 200)), [], `${name} stays deleted after a merge`);
+  }
+
+  // what counts as "this place holds something" when the scripts move to another place
+  const { holdsAnything } = m;
+  assert.strictEqual(holdsAnything({ version: 1, scripts: [] }), false);
+  assert.strictEqual(holdsAnything(file), true);
+  assert.strictEqual(holdsAnything({ version: 1, scripts: [], deleted: { s_aaaaaaaaaaaa: 5 } }), true);
+  assert.strictEqual(holdsAnything({ version: 1, scripts: [], folders: { Web: { color: 'blue', updated: 5 } } }), true, 'empty folders and their colors are worth carrying');
+  assert.strictEqual(holdsAnything({ version: 1, scripts: [], deletedFolders: { web: 5 } }), true);
+});
+
+test('a folder renamed on one computer and colored on another, export and import with folders', () => {
+  const one = (id, folder) => m.cleanScript({ id, name: id, body: 'x', folder, updated: 1 });
+  // both computers start with a folder "Old" that holds a script
+  const start = { version: 1, scripts: [one('s_aaaaaaaaaaaa', 'Old')] };
+  // A renames it at 100; B, which does not know that yet, gives "Old" a color at 200
+  const a = m.moveFolder(start, 'Old', 'New', 100).file;
+  assert.deepStrictEqual(a.movedFolders, { old: { to: 'New', at: 100 } });
+  const b = m.setFolderColor(start, 'Old', 'blue', 200);
+  for (const merged of [m.mergeScriptsFiles(a, b, 300), m.mergeScriptsFiles(b, a, 300)]) {
+    assert.deepStrictEqual(m.folderPaths(merged), ['New'], 'the old name does not come back as an empty folder');
+    assert.strictEqual(m.folderTree(merged).all[0].color, 'blue', 'the color went to the folder it became');
+    assert.strictEqual(merged.scripts[0].folder, 'New');
+    // and it stays that way when the two are merged again, whichever copy comes back first
+    assert.strictEqual(m.serializeScriptsFile(m.mergeScriptsFiles(merged, b, 400)), m.serializeScriptsFile(merged));
+    assert.strictEqual(m.serializeScriptsFile(m.mergeScriptsFiles(merged, a, 400)), m.serializeScriptsFile(merged));
+  }
+  // the folders in it went along, each to its own new path
+  const deep = m.moveFolder({ version: 1, scripts: [one('s_aaaaaaaaaaaa', 'Old/In')] }, 'Old', 'New', 100).file;
+  assert.deepStrictEqual(deep.movedFolders, { old: { to: 'New', at: 100 }, 'old/in': { to: 'New/In', at: 100 } });
+  // renamed again: the first note follows to where it is now
+  assert.deepStrictEqual(m.moveFolder(a, 'New', 'Newer', 150).file.movedFolders, { new: { to: 'Newer', at: 150 }, old: { to: 'Newer', at: 150 } });
+  // renamed back: it is where it was, and nothing is noted as gone
+  assert.strictEqual(m.moveFolder(a, 'New', 'Old', 150).file.movedFolders.old, undefined);
+  // made anew under the old name on the computer that renamed it: that is a folder of its own, and it stays
+  const again = m.addFolder(a, 'Old', 160);
+  assert.strictEqual(again.movedFolders, undefined);
+  assert.deepStrictEqual(m.folderPaths(m.mergeScriptsFiles(again, start, 300)), ['New', 'Old']);
+  // only capitals changed: nothing went anywhere
+  assert.strictEqual(m.moveFolder(start, 'Old', 'OLD', 100).file.movedFolders, undefined);
+  // the folder it became was deleted afterwards: the color does not bring it back
+  const deleted = m.removeFolder(m.moveFolder({ version: 1, scripts: [], folders: { Old: { updated: 5 } } }, 'Old', 'New', 100).file, 'New', 120);
+  assert.deepStrictEqual(m.folderPaths(m.mergeScriptsFiles(deleted.file || deleted, m.setFolderColor({ version: 1, scripts: [], folders: { Old: { updated: 5 } } }, 'Old', 'red', 200), 300)), []);
+  // the note is read back as written, forgotten after 90 days like a deletion, and nonsense in the file is dropped
+  assert.deepStrictEqual(m.parseScriptsFile(m.serializeScriptsFile(a)).file.movedFolders, a.movedFolders);
+  assert.strictEqual(m.mergeScriptsFiles(a, a, 100 + 91 * 24 * 3600 * 1000).movedFolders, undefined);
+  const odd = m.parseScriptsFile(JSON.stringify({ version: 1, scripts: [], movedFolders: { a: 7, b: { to: 'b', at: 5 }, c: { to: '', at: 5 }, d: { to: 'X', at: 'soon' }, e: { to: 'Y', at: 9 } } })).file;
+  assert.deepStrictEqual(odd.movedFolders, { e: { to: 'Y', at: 9 } });
+
+  // export and import: empty folders and colors travel with the scripts
+  const src = m.setFolderColor(m.addFolder(m.addFolder({ version: 1, scripts: [one('s_aaaaaaaaaaaa', 'Web')] }, 'Empty', 10), 'Web', 10), 'Web', 'green', 20);
+  const text = m.exportScripts(src.scripts, src.folders);
+  const into = m.importScripts({ version: 1, scripts: [] }, text, 50);
+  assert.deepStrictEqual([into.added, into.problem], [1, undefined]);
+  assert.deepStrictEqual(m.folderPaths(into.file), ['Empty', 'Web']);
+  assert.strictEqual(m.folderTree(into.file).all.find(f => f.path === 'Web').color, 'green');
+  // a color chosen here is not replaced by the file's
+  const mine = m.setFolderColor({ version: 1, scripts: [one('s_bbbbbbbbbbbb', 'Web')] }, 'Web', 'red', 5);
+  assert.strictEqual(m.folderTree(m.importScripts(mine, text, 50).file).all.find(f => f.path === 'Web').color, 'red');
+  // a file of folders alone is not "no scripts"
+  assert.strictEqual(m.importScripts({ version: 1, scripts: [] }, m.exportScripts([], { Only: { updated: 3 } }), 50).problem, undefined);
+  assert.match(m.importScripts({ version: 1, scripts: [] }, m.exportScripts([]), 50).problem, /holds no scripts/);
+});
+
+test('making, naming and coloring a folder', () => {
+  const s = (id, folder) => ({ id, name: id, folder, body: 'x', updated: 1 });
+  let file = { version: 1, scripts: [s('s_1', 'Network/DNS')] };
+  const problem = (parent, name, self) => m.folderNameProblem(m.folderTree(file), parent, name, self);
+  assert.strictEqual(problem('', 'Tools'), undefined);
+  assert.strictEqual(problem('', '   '), 'Enter a name for the folder.');
+  assert.strictEqual(problem('', 'a/b'), 'A folder name cannot have a “/” in it.');
+  assert.strictEqual(problem('', 'x'.repeat(61)), 'A folder name can be at most 60 characters long.');
+  assert.strictEqual(problem('', 'network'), 'There is already a folder “Network” here.');
+  assert.strictEqual(problem('Network', ' dns '), 'There is already a folder “DNS” here.');
+  assert.strictEqual(problem('', 'DNS'), undefined, 'the same name in another folder is another folder');
+  assert.strictEqual(problem('', 'network', 'Network'), undefined, 'a folder can be renamed to its own name in other capitals');
+  assert.strictEqual(problem('a/b/c', 'd'), undefined);
+  assert.strictEqual(problem('a/b/c/d', 'e'), 'Folders can be at most 4 levels deep.');
+  // an empty folder
+  file = m.addFolder(file, ' Tools ', 10);
+  assert.deepStrictEqual(file.folders, { Tools: { updated: 10 } });
+  assert.strictEqual(m.addFolder(file, 'tools', 20), file, 'it is there already');
+  assert.strictEqual(m.addFolder(file, 'Network', 20), file, 'a folder that holds a folder needs no note');
+  assert.strictEqual(m.addFolder(file, 'a/b/c/d/e', 20), file);
+  assert.strictEqual(m.addFolder(file, '/', 20), file);
+  // a color: one of the list, on a folder that is there
+  file = m.setFolderColor(file, 'network/dns', 'purple', 30);
+  assert.deepStrictEqual(file.folders, { 'Network/DNS': { color: 'purple', updated: 30 }, Tools: { updated: 10 } });
+  assert.strictEqual(m.setFolderColor(file, 'Network/DNS', 'purple', 40), file);
+  assert.strictEqual(m.setFolderColor(file, 'Nowhere', 'red', 40), file);
+  assert.deepStrictEqual(m.setFolderColor(file, 'Network/DNS', 'mauve', 40).folders['Network/DNS'], { updated: 40 }, 'a color that is none takes the color away');
+  assert.deepStrictEqual(m.setFolderColor(file, 'Network/DNS', undefined, 20).folders['Network/DNS'], { updated: 31 }, 'never older than the note it replaces');
+  assert.strictEqual(m.folderTree(file).all.find(f => f.path === 'Network/DNS').color, 'purple');
+});
+
+test('renaming or moving a folder takes its folders and scripts along, and deleting one deletes no script', () => {
+  const s = (id, folder, updated = 1) => ({ id, name: id, folder, body: 'x', updated });
+  const file = {
+    version: 1,
+    scripts: [s('s_1', 'Network'), s('s_2', 'Network/DNS', 80), s('s_3', 'network/dns/Zones'), s('s_4', 'Web'), s('s_5')],
+    folders: { Network: { color: 'blue', updated: 5 }, 'Network/Mail': { updated: 6 }, Tools: { updated: 7 } },
+    deleted: { s_gone: 3 },
+  };
+  const where = f => Object.fromEntries(f.scripts.map(x => [x.id, x.folder]));
+  // a new name
+  const renamed = m.moveFolder(file, 'network', 'Net', 50);
+  assert.strictEqual(renamed.error, undefined);
+  assert.deepStrictEqual(where(renamed.file), { s_1: 'Net', s_2: 'Net/DNS', s_3: 'Net/dns/Zones', s_4: 'Web', s_5: undefined });
+  assert.deepStrictEqual(renamed.file.scripts.map(x => x.updated), [50, 81, 50, 1, 1], 'what moved is stamped as changed, never older than it was');
+  assert.deepStrictEqual(renamed.file.folders, { Net: { color: 'blue', updated: 50 }, 'Net/Mail': { updated: 50 }, Tools: { updated: 7 } }, 'the color and the empty folder go along');
+  assert.deepStrictEqual(renamed.file.deletedFolders, { network: 50, 'network/mail': 50 }, 'the old paths do not come back from another computer');
+  assert.deepStrictEqual(renamed.file.deleted, { s_gone: 3 });
+  assert.deepStrictEqual(m.mergeScriptsFiles(renamed.file, file, 60).folders, renamed.file.folders);
+  assert.deepStrictEqual(m.folderPaths(m.mergeScriptsFiles(renamed.file, file, 60)), ['Net', 'Net/DNS', 'Net/DNS/Zones', 'Net/Mail', 'Tools', 'Web']);
+  // only the capitals: nothing is deleted
+  const capitals = m.moveFolder(file, 'Network', 'NETWORK', 50).file;
+  assert.deepStrictEqual([capitals.folders, capitals.deletedFolders], [{ NETWORK: { color: 'blue', updated: 50 }, 'NETWORK/Mail': { updated: 50 }, Tools: { updated: 7 } }, undefined]);
+  assert.strictEqual(m.moveFolder(file, 'Network', 'Network', 50).file, file);
+  // into another folder
+  const nested = m.moveFolder(file, 'Web', 'Tools/Web', 50).file;
+  assert.deepStrictEqual([where(nested).s_4, m.folderTree(nested).all.find(f => f.path === 'Tools').count], ['Tools/Web', 1]);
+  // out of the folder it is in: that folder stays, empty
+  const out = m.moveFolder(nested, 'Tools/Web', 'Web', 60).file;
+  assert.deepStrictEqual([where(out).s_4, out.folders.Tools], ['Web', { updated: 7 }]);
+  const lone = m.moveFolder({ version: 1, scripts: [s('s_1', 'A/B')] }, 'A/B', 'B', 60).file;
+  assert.deepStrictEqual([m.folderPaths(lone), lone.folders], [['A', 'B'], { A: { updated: 60 } }], 'a folder that held only the folder that left is noted, so it stays');
+  // what is refused, and changes nothing
+  const refused = (from, to, f = file) => { const r = m.moveFolder(f, from, to, 50); assert.strictEqual(r.file, f); return r.error; };
+  assert.strictEqual(refused('Network', 'Network/DNS/Network'), 'A folder cannot be moved into itself or into one of its own folders.');
+  assert.strictEqual(refused('Network', 'network/Network'), 'A folder cannot be moved into itself or into one of its own folders.');
+  assert.strictEqual(refused('Web', 'tools'), 'There is already a folder “Tools” there.');
+  assert.strictEqual(refused('Web', 'Network/dns'), 'There is already a folder “DNS” there.');
+  assert.strictEqual(refused('Nowhere', 'Else'), 'That folder is no longer there.');
+  assert.strictEqual(refused('Web', '/'), 'That folder is no longer there.');
+  // Network is three levels: under one folder it still fits, under two it would be five
+  assert.strictEqual(m.moveFolderProblem(file, 'Network', 'Tools/Network'), undefined);
+  const deep = m.addFolder(file, 'Tools/Inner', 9);
+  assert.strictEqual(refused('Network', 'Tools/Inner/Network', deep), 'Folders can be at most 4 levels deep.');
+  assert.strictEqual(refused('Web', 'a/b/c/d/Web'), 'Folders can be at most 4 levels deep.');
+  assert.strictEqual(m.moveFolderProblem(deep, 'Web', 'Tools/Inner/x/Web'), undefined);
+
+  // deleting: the scripts move to the folder it was in, and none is lost
+  const gone = m.removeFolder(file, 'Network/DNS', 90);
+  assert.deepStrictEqual(where(gone), { s_1: 'Network', s_2: 'Network', s_3: 'Network', s_4: 'Web', s_5: undefined });
+  const top = m.removeFolder(file, 'network', 90);
+  assert.deepStrictEqual(where(top), { s_1: undefined, s_2: undefined, s_3: undefined, s_4: 'Web', s_5: undefined });
+  assert.strictEqual(top.scripts.length, file.scripts.length);
+  assert.deepStrictEqual([top.folders, top.deletedFolders, top.deleted], [{ Tools: { updated: 7 } }, { network: 90, 'network/mail': 90 }, { s_gone: 3 }]);
+  assert.strictEqual(m.removeFolder(file, 'Nowhere', 90), file);
+  const kept = m.removeFolder({ version: 1, scripts: [], folders: { 'A/B': { updated: 1 } } }, 'A/B', 90);
+  assert.deepStrictEqual(m.folderPaths(kept), ['A'], 'the folder it was in stays');
+
+  // moving scripts: into a folder, out of every folder, and the folder they leave stays
+  const moved = m.moveScripts(file, ['s_4', 's_5', 's_none'], 'network/dns', 70);
+  assert.deepStrictEqual(where(moved), { s_1: 'Network', s_2: 'Network/DNS', s_3: 'network/dns/Zones', s_4: 'Network/DNS', s_5: 'Network/DNS' });
+  assert.deepStrictEqual([moved.scripts[3].updated, moved.folders.Web], [70, { updated: 70 }]);
+  assert.strictEqual(m.moveScripts(file, ['s_2'], 'Network/DNS', 70), file);
+  assert.strictEqual(m.moveScripts(file, [], 'Web', 70), file);
+  assert.strictEqual(m.moveScripts(file, ['s_1'], '', 70).scripts[0].folder, undefined);
 });
 
 test('search needs every word, anywhere in the script', () => {
@@ -2081,7 +2371,7 @@ if (POSIX) {
       const here = process.platform === 'linux' ? 'ip address' : 'ifconfig';
       w.settings[KEY] = false;
       const asked = [];
-      let ps = '4242 4242 /bin/zsh\n';
+      let ps = '4242 4242 4242 /bin/zsh\n';
       c.exec = async (cmd, args) => { asked.push([cmd, ...args]); return { code: 0, stdout: ps, stderr: '' }; };
       const shell = () => w.only(w.terminal('zsh', undefined, 4242));
 
@@ -2089,15 +2379,24 @@ if (POSIX) {
       let term = shell();
       await c.run({ id: net.id }, { how: 'paste' });
       assert.deepStrictEqual(term.sent, [[here, false]]);
-      assert.deepStrictEqual(asked, [['ps', '-o', 'pgid=,tpgid=,comm=', '-p', '4242']]);
+      const PS = ['ps', '-A', '-o', 'pid=', '-o', 'pgid=', '-o', 'tpgid=', '-o', 'comm='];
+      assert.deepStrictEqual(asked, [PS, PS], 'asked when the text is picked, and once more right before it is typed');
       assert.strictEqual(w.said.filter(x => x.kind === 'dialog').length, 0);
 
       // ssh typed by hand, tmux, a container: another program is in front, so where the line lands is not known
-      ps = '4242 5150 /bin/zsh\n';
+      ps = '4242 4242 5150 /bin/zsh\n5150 5150 5150 ssh\n';
       term = shell();
       await c.run({ id: net.id }, { how: 'paste' });
       assert.ok(packed(term.sent[0][0]) && term.sent[0][1] === false);
       assert.ok(unpacked(term.sent[0][0]).includes('uname -s'), 'the program that looks at the system when it runs');
+
+      // an ssh was started in the terminal between picking the text and typing it: the plain text is not typed after all
+      let calls = 0;
+      c.exec = async () => ({ code: 0, stdout: calls++ === 0 ? '4242 4242 4242 /bin/zsh\n' : '4242 4242 5150 /bin/zsh\n5150 5150 5150 ssh\n', stderr: '' });
+      term = shell();
+      await c.run({ id: net.id }, { how: 'paste' });
+      assert.strictEqual(term.sent.length, 1, 'typed once');
+      assert.ok(packed(term.sent[0][0]) && unpacked(term.sent[0][0]).includes('uname -s'), 'the program that finds the system out, not the text for this computer');
 
       // the list of processes cannot be asked: as before
       c.exec = async () => ({ code: 1, stdout: '', stderr: 'ps: not found' });
@@ -2106,7 +2405,7 @@ if (POSIX) {
       assert.ok(packed(term.sent[0][0]));
 
       // a text for a package manager: the family does not tell which one this computer has, so the program picks
-      ps = '4242 4242 /bin/zsh\n';
+      ps = '4242 4242 4242 /bin/zsh\n';
       c.exec = async () => ({ code: 0, stdout: ps, stderr: '' });
       term = shell();
       await c.run({ id: byPm.id }, { how: 'paste' });
@@ -2337,7 +2636,7 @@ if (POSIX) {
       const mine = open('zsh', { cwd: vscode.Uri.file('/Users/me') });
       assert.strictEqual(c.target(), undefined, 'a shell on this computer is not the window\'s host');
       shown();
-      assert.strictEqual(view.message, 'Open a terminal to a host, or pick one when you run a script');
+      assert.strictEqual(view.message, undefined, 'with no terminal to a host in front the list has no line above it');
       reset();
       await type(disk);
       assert.deepStrictEqual(dialogs().map(x => x.text), [NOT_FROM_HERE], 'a local terminal in that window: asked as before');
@@ -2414,7 +2713,7 @@ if (POSIX) {
       events.terminalState.fire(term);
       assert.deepStrictEqual([c.target(), redrawn], [undefined, 1], 'the line above the list is told when that changes');
       shown();
-      assert.strictEqual(view.message, 'Open a terminal to a host, or pick one when you run a script');
+      assert.strictEqual(view.message, undefined);
       term.state = front('bash');
       events.terminalState.fire(term);
       shown();
@@ -2730,6 +3029,189 @@ if (POSIX) {
       assert.deepStrictEqual([other.target(), stirred], [undefined, 0]);
     } finally {
       Date.now = realNow;
+      w.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }]);
+}
+
+// (the stand-in for the editor makes a stand-in for ssh, which is a #! file)
+if (POSIX) {
+  waiting.push(['the Scripts list: folders in folders, their commands, dragging, and no line above the list while no host is in front', async () => {
+    const dir = tmp();
+    const w = typingWorld(dir, {
+      setup: v => {
+        v.ThemeIcon = class { constructor(id, color) { this.id = id; this.color = color; } };
+        v.ThemeColor = class { constructor(id) { this.id = id; } };
+        v.TreeItem = class { constructor(label, state) { this.label = label; this.collapsibleState = state; } };
+        v.TreeItemCollapsibleState = { None: 0, Collapsed: 1, Expanded: 2 };
+        v.MarkdownString = class { constructor() { this.value = ''; } appendMarkdown(t) { this.value += t; return this; } };
+        v.DataTransferItem = class { constructor(value) { this.value = value; } asString() { return Promise.resolve(this.value); } };
+      },
+    });
+    try {
+      const c = w.controller;
+      const { ScriptsTree, createScriptsView, FOLDER_THEME_COLORS } = require('../out/scriptsTree');
+      const actions = require('../out/scriptFolderActions');
+      const reset = () => { w.said.length = 0; w.answers.length = 0; };
+      const told = () => w.said.filter(x => x.kind === 'message').map(x => x.text);
+      const put = async o => (await c.put({ body: 'true', ...o })).script;
+      const dig = await put({ name: 'dig', folder: 'Network/DNS' });
+      const ping = await put({ name: 'ping', folder: 'Network' });
+      const top = await put({ name: 'top' });
+      const tree = new ScriptsTree(c);
+      /** the rows as text, each folder with what is in it */
+      const rows = node => tree.getChildren(node).map(n => (n.type === 'folder' ? { [n.name]: rows(n) } : n.type === 'script' ? n.script.name : 'Favorites'));
+      const folderRow = path => ({ type: 'folder', path, name: path.split('/').pop() });
+      const scriptRow = s => ({ type: 'script', script: c.get(s.id) });
+      const item = path => tree.getTreeItem(folderRow(path));
+      const where = () => Object.fromEntries(c.scripts().map(s => [s.name, s.folder]));
+      assert.deepStrictEqual(rows(), [{ Network: [{ DNS: ['dig'] }, 'ping'] }, 'top']);
+      assert.deepStrictEqual([item('Network').description, item('Network/DNS').description, item('Network').contextValue, item('Network/DNS').id], ['2', '1', 'scriptFolder', 'f|network/dns']);
+      assert.deepStrictEqual(tree.getChildren()[0], { type: 'folder', path: 'Network', name: 'Network' });
+      assert.strictEqual(tree.getChildren({ type: 'folder', path: 'Gone', name: 'Gone' }).length, 0);
+
+      // ---- New Folder…: an empty folder, at the top or in a folder
+      w.answers.push(['box', ' Tools ']);
+      await actions.newFolder(c);
+      assert.deepStrictEqual([rows(), item('Tools').description], [[{ Network: [{ DNS: ['dig'] }, 'ping'] }, { Tools: [] }, 'top'], 'empty']);
+      assert.deepStrictEqual(JSON.parse(fs.readFileSync(c.filePath(), 'utf8')).folders.Tools.color, undefined);
+      for (const [name, why] of [['tools', 'There is already a folder “Tools” here.'], ['a/b', 'A folder name cannot have a “/” in it.'], ['  ', 'Enter a name for the folder.']]) {
+        reset();
+        w.answers.push(['box', name]);
+        await actions.newFolder(c);
+        assert.deepStrictEqual(told(), [why]);
+      }
+      reset();
+      await actions.newFolder(c);
+      assert.deepStrictEqual([told(), c.folders()], [[], ['Network', 'Network/DNS', 'Tools']], 'Esc: no folder');
+      w.answers.push(['box', 'Mail']);
+      await actions.newFolder(c, 'network');
+      assert.deepStrictEqual(c.folders(), ['Network', 'Network/DNS', 'Network/Mail', 'Tools']);
+      assert.strictEqual(w.said.find(x => x.kind === 'box').prompt, 'Name of the folder');
+
+      // ---- Set Folder Color…
+      reset();
+      w.answers.push(['list', p => p.items.find(i => i.label === 'Blue')]);
+      await actions.colorFolder(c, 'Network');
+      assert.deepStrictEqual(w.said[0].items.map(i => i.label), ['Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Purple', 'Pink', 'Gray', 'No Color']);
+      assert.deepStrictEqual([item('Network').iconPath.id, item('Network').iconPath.color.id, item('Tools').iconPath.color], ['folder', 'charts.blue', undefined]);
+      assert.deepStrictEqual(Object.keys(FOLDER_THEME_COLORS), [...t.FOLDER_COLORS]);
+      w.answers.push(['list', p => p.items.find(i => i.label === 'No Color')]);
+      await actions.colorFolder(c, 'Network');
+      assert.strictEqual(item('Network').iconPath.color, undefined);
+      w.answers.push(['list', p => p.items.find(i => i.label === 'Pink')]);
+      await actions.colorFolder(c, 'Network');
+
+      // ---- Rename Folder…: its folders and scripts go along, and so does its color
+      reset();
+      w.answers.push(['box', 'Net']);
+      await actions.renameFolder(c, 'Network');
+      assert.deepStrictEqual([where(), c.folders()], [{ dig: 'Net/DNS', ping: 'Net', top: undefined }, ['Net', 'Net/DNS', 'Net/Mail', 'Tools']]);
+      assert.strictEqual(item('Net').iconPath.color.id, 'terminal.ansiBrightMagenta');
+      w.answers.push(['box', 'tools']);
+      await actions.renameFolder(c, 'Net');
+      assert.deepStrictEqual([told(), c.folders()[0]], [['There is already a folder “Tools” here.'], 'Net']);
+      reset();
+      await actions.renameFolder(c, 'Nowhere');
+      assert.deepStrictEqual(told(), ['That folder is no longer there.']);
+
+      // ---- dragging
+      const drop = async (sources, target) => {
+        const held = new Map();
+        const data = { set: (k, v) => held.set(k, v), get: k => held.get(k) };
+        tree.handleDrag(sources, data);
+        reset();
+        await tree.handleDrop(target, data);
+      };
+      // scripts onto a folder, several at once
+      await drop([scriptRow(top), scriptRow(ping)], folderRow('Tools'));
+      assert.deepStrictEqual([where(), told()], [{ dig: 'Net/DNS', ping: 'Tools', top: 'Tools' }, []]);
+      // onto a script in a folder: into that folder
+      await drop([scriptRow(top)], scriptRow(dig));
+      assert.strictEqual(where().top, 'Net/DNS');
+      // onto empty space: out of every folder; the folder that is empty now stays
+      await drop([scriptRow(top), scriptRow(ping)], undefined);
+      assert.deepStrictEqual([where(), c.folders()], [{ dig: 'Net/DNS', ping: undefined, top: undefined }, ['Net', 'Net/DNS', 'Net/Mail', 'Tools']]);
+      // onto "Favorites": a favorite, in the folder it was in
+      await drop([scriptRow(dig)], { type: 'favorites' });
+      assert.deepStrictEqual([c.get(dig.id).fav, where().dig], [true, 'Net/DNS']);
+      // a folder into itself, or into a folder of its own: refused, in a few words
+      const before = fs.readFileSync(c.filePath(), 'utf8');
+      await drop([folderRow('Net')], folderRow('Net/DNS'));
+      assert.deepStrictEqual([told(), fs.readFileSync(c.filePath(), 'utf8')], [['A folder cannot be moved into itself or into one of its own folders.'], before]);
+      await drop([folderRow('Net')], folderRow('Net'));
+      assert.deepStrictEqual([told(), fs.readFileSync(c.filePath(), 'utf8')], [[], before], 'let go over itself: nothing happens, and nothing is said');
+      await drop([folderRow('Net/DNS')], folderRow('Net'));
+      assert.deepStrictEqual([told(), fs.readFileSync(c.filePath(), 'utf8')], [[], before], 'it is in that folder already');
+      // a folder onto a folder: into it, with what it holds
+      await drop([folderRow('Tools')], folderRow('Net/DNS'));
+      assert.deepStrictEqual([told(), c.folders()], [[], ['Net', 'Net/DNS', 'Net/DNS/Tools', 'Net/Mail']]);
+      // deeper than folders can be: refused
+      w.answers.push(['box', 'Deep']);
+      await actions.newFolder(c);
+      w.answers.push(['box', 'Er']);
+      await actions.newFolder(c, 'Deep');
+      await drop([folderRow('Net')], folderRow('Deep/Er'));
+      assert.deepStrictEqual([told(), c.folders()], [['Folders can be at most 4 levels deep.'], ['Deep', 'Deep/Er', 'Net', 'Net/DNS', 'Net/DNS/Tools', 'Net/Mail']]);
+      // a folder with a script of it, onto another folder: the script stays in its folder
+      await drop([folderRow('Net/DNS'), scriptRow(dig), scriptRow(ping)], folderRow('Deep'));
+      assert.deepStrictEqual([where(), c.folders()], [{ dig: 'Deep/DNS', ping: 'Deep', top: undefined }, ['Deep', 'Deep/DNS', 'Deep/DNS/Tools', 'Deep/Er', 'Net', 'Net/Mail']]);
+      // a folder onto empty space: out of the folder it is in
+      await drop([folderRow('Deep/DNS')], undefined);
+      assert.deepStrictEqual(where(), { dig: 'DNS', ping: 'Deep', top: undefined });
+      // the level of "New Subfolder…" is checked before a name is asked for
+      await drop([folderRow('DNS')], folderRow('Deep/Er'));
+      assert.deepStrictEqual(c.folders(), ['Deep', 'Deep/Er', 'Deep/Er/DNS', 'Deep/Er/DNS/Tools', 'Net', 'Net/Mail']);
+      reset();
+      await actions.newFolder(c, 'Deep/Er/DNS/Tools');
+      assert.deepStrictEqual(w.said.map(x => [x.kind, x.text]), [['message', 'Folders can be at most 4 levels deep.']]);
+
+      // ---- Delete Folder…: asks when the folder holds something, and deletes no script
+      reset();
+      await actions.deleteFolder(c, 'Deep');
+      assert.deepStrictEqual(w.said.map(x => [x.kind, x.text, x.detail, x.buttons]), [['dialog', 'Delete the folder “Deep”?',
+        'It holds 2 scripts. They are not deleted: they move out of the folder, to the top of the list. The 3 folders in it are deleted with it.', ['Move Scripts Out and Delete Folder']]]);
+      assert.strictEqual(c.folders().length, 6, 'Esc: nothing is deleted');
+      reset();
+      await actions.deleteFolder(c, 'Deep/Er/DNS');
+      assert.strictEqual(w.said[0].detail, 'It holds 1 script. It is not deleted: it moves to the folder “Deep › Er”. The folder in it is deleted with it.');
+      w.answers.push(['dialog', 'Move Scripts Out and Delete Folder']);
+      await actions.deleteFolder(c, 'Deep');
+      assert.deepStrictEqual([where(), c.folders(), c.scripts().length], [{ dig: undefined, ping: undefined, top: undefined }, ['Net', 'Net/Mail'], 3]);
+      // a folder that only holds folders
+      reset();
+      await actions.deleteFolder(c, 'Net');
+      assert.deepStrictEqual(w.said.map(x => [x.detail, x.buttons]), [['The folder in it is deleted with it.', ['Delete Folder']]]);
+      // an empty one goes without a question
+      reset();
+      await actions.deleteFolder(c, 'Net/Mail');
+      assert.deepStrictEqual([w.said, c.folders()], [[], ['Net']]);
+      await actions.deleteFolder(c, 'Net');
+      assert.deepStrictEqual([c.folders(), rows()], [[], ['Favorites', 'dig', 'ping', 'top']]);
+      const file = JSON.parse(fs.readFileSync(c.filePath(), 'utf8'));
+      assert.deepStrictEqual([file.folders, Object.keys(file.deletedFolders).includes('net')], [undefined, true]);
+
+      // ---- the view: several rows can be picked, and with no host in front there is no line above the list
+      const view = { visible: true, description: undefined, message: 'old', dispose() {} };
+      let shown;
+      let options;
+      view.onDidChangeVisibility = fn => { shown = fn; return { dispose() {} }; };
+      w.window.createTreeView = (id, o) => { options = o; return view; };
+      const list = createScriptsView({}, c);
+      shown();
+      assert.deepStrictEqual([options.canSelectMany, options.dragAndDropController === list.tree, view.message, view.description], [true, true, undefined, undefined]);
+      list.dispose();
+      tree.dispose();
+      const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+      assert.ok(!JSON.stringify([pkg.contributes.viewsWelcome, pkg.contributes.views]).includes('Open a terminal to a host'));
+      // every folder command is declared, and has a place in a menu of the list
+      const ids = ['sshManager.newScriptFolder', 'sshManager.scriptFolderNewSub', 'sshManager.scriptFolderRename', 'sshManager.scriptFolderColor', 'sshManager.scriptFolderDelete'];
+      const menus = [...pkg.contributes.menus['view/title'], ...pkg.contributes.menus['view/item/context']].filter(x => /sshManager\.scripts\b/.test(x.when)).map(x => x.command);
+      for (const id of ids) {
+        assert.ok(pkg.contributes.commands.some(x => x.command === id) && menus.includes(id), id);
+      }
+    } finally {
       w.close();
       fs.rmSync(dir, { recursive: true, force: true });
     }

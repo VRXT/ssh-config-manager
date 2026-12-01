@@ -209,6 +209,7 @@ select:focus, textarea:focus { outline: 1px solid var(--vscode-focusBorder); out
 .field input::placeholder, .search input::placeholder, textarea::placeholder { color: var(--vscode-input-placeholderForeground, var(--muted)); opacity: 1; }
 pre.cmd { margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--vscode-textCodeBlock-background, rgba(128,128,128,.12)); overflow: auto; max-height: 320px;
   font-family: var(--vscode-editor-font-family, monospace); font-size: var(--vscode-editor-font-size, .92em); line-height: 1.5; tab-size: 2; white-space: pre; }
+.wrapcode pre.cmd, pre.cmd.wrapcode { white-space: pre-wrap; overflow-wrap: anywhere; }
 pre.cmd:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
 
 /* a labelled field: label above, control below; .fields lays them out two to a row */

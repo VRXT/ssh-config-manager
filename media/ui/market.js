@@ -8,9 +8,9 @@
 /* global el, fill, send, btn, seg, vscode, icon, setIcons, selectBox, searchBox, pick, linkBtn, codeBlock, toast */
 let S = null;
 const kept = vscode.getState() || {};
-let tab = kept.tab === 'commands' ? 'commands' : 'apps';
+let tab = kept.tab === 'commands' || kept.tab === 'prompts' ? kept.tab : 'apps'; // 'apps', 'commands' or 'prompts'
 let query = kept.query || '';
-let group = Object.assign({ apps: '', commands: '' }, kept.group); // the category or pack chip that is on, per tab
+let group = Object.assign({ apps: '', commands: '', prompts: '' }, kept.group); // the category or pack chip that is on, per tab
 let sel = kept.sel && kept.sel.id ? kept.sel : null; // { kind: 'app' | 'command', id }: what the detail card shows
 if (sel && sel.kind !== (tab === 'apps' ? 'app' : 'command')) sel = null; // a card belongs to its tab
 let detail = null; // what the extension said about it
@@ -29,6 +29,8 @@ const COLORS = ['blue', 'green', 'purple', 'orange', 'red', 'yellow'];
 const PACK_ICONS = {
   system: 'server', disk: 'database', processes: 'flame', network: 'globe', services: 'plug', logs: 'terminal', packages: 'package', users: 'key',
   docker: 'vm', git: 'code', files: 'folder', certificates: 'lock', databases: 'database', macos: 'device-desktop', windows: 'device-desktop',
+  'ai-health': 'pulse', 'ai-network': 'globe', 'ai-performance': 'dashboard', 'ai-security': 'shield', 'ai-logs': 'file-text', 'ai-docker': 'vm',
+  'ai-web': 'browser', 'ai-databases': 'database', 'ai-storage': 'archive', 'ai-code': 'code',
 };
 const WHO = {
   root: 'Runs as root: through sudo (or doas) when the login is not root.',
@@ -39,8 +41,10 @@ const WHO = {
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + 's'}`;
 const kind = () => (tab === 'apps' ? 'app' : 'command');
-const items = () => (tab === 'apps' ? S.apps : S.commands);
-const groupsOf = t => (t === 'apps' ? S.categories : S.packs);
+// a prompt for an AI assistant is a command with `prompt` set: it has a tab of its own, and its packs are listed there only
+const inTab = (it, t) => !!it.prompt === (t === 'prompts');
+const items = () => (tab === 'apps' ? S.apps : S.commands.filter(it => inTab(it, tab)));
+const groupsOf = t => (t === 'apps' ? S.categories : S.packs.filter(g => S.commands.some(it => it.group === g.id && inTab(it, t))));
 const words = () => query.toLowerCase().split(/\s+/).filter(Boolean);
 const keep = () => vscode.setState({ tab, query, group, sel });
 const narrow = () => window.matchMedia('(max-width: 900px)').matches;
@@ -131,9 +135,9 @@ function avatar(it, of, big) {
   const mark = of === 'apps' && it.logo ? LOGOS[it.logo] : null;
   if (mark && typeof mark.d === 'string') return el('span', { class: 'av logo' + (big ? ' big' : ''), 'aria-hidden': 'true' }, logo(mark));
   if (mark && typeof mark.src === 'string' && !mark.gone) return picture(mark, it, of, big);
-  const at = Math.max(0, groupsOf(of).findIndex(g => g.id === it.group));
+  const at = Math.max(0, groupsOf(of === 'apps' ? of : it.prompt ? 'prompts' : 'commands').findIndex(g => g.id === it.group));
   // a pack of a catalog the user added can have any id, "constructor" included
-  const shape = of === 'commands' ? icon(it.icon) || icon((Object.prototype.hasOwnProperty.call(PACK_ICONS, it.group) && PACK_ICONS[it.group]) || 'terminal') : icon(it.icon);
+  const shape = of !== 'apps' ? icon(it.icon) || icon((Object.prototype.hasOwnProperty.call(PACK_ICONS, it.group) && PACK_ICONS[it.group]) || 'terminal') : icon(it.icon);
   // the icon of an app stands where a logo stands in the tile beside it: it is drawn larger than the icon of a command (scripts.css)
   return el('span', { class: 'av c-' + COLORS[at % COLORS.length] + (of === 'apps' ? ' app' : '') + (big ? ' big' : ''), 'aria-hidden': 'true' }, shape || (/[A-Za-z0-9]/.exec(it.name) || ['?'])[0].toUpperCase());
 }
@@ -356,7 +360,35 @@ function setWay(variant) {
   if (on) on.focus();
 }
 
+/** The card of a prompt for an AI assistant: the words it is given, what starts on the server, and the same buttons as a command. */
+function promptBody(d) {
+  const host = S.aim.host;
+  const run = d.texts[0];
+  return [
+    el('p', {}, d.description),
+    d.note && el('p', {}, d.note),
+    // "Reads and reports" is what the built-in prompts were written and checked to do: for one out of a catalog the user added, nobody can say
+    el('div', { class: 'tags' }, el('span', { class: 'tag' }, d.unchecked ? 'Asks an AI assistant' : 'Reads and reports'), el('span', { class: 'tag' }, 'Needs Claude Code or Codex on the server'), d.on.length ? el('span', { class: 'tag' }, 'For ' + d.on.join(', ')) : null),
+    d.unchecked && el('div', { class: 'note' }, el('b', {}, 'Not checked'), d.unchecked),
+    el('div', { class: 'note info' }, el('b', {}, 'An AI assistant works on the server'),
+      'This starts Claude Code, or Codex when Claude Code is not there, on the server and gives it the prompt. The assistant asks you before it runs a command that is more than reading. '
+      + 'What it reads on the server is sent to the company that runs it (Anthropic or OpenAI), and its use is billed to your account there. '
+      + 'The first time in a folder, the assistant asks whether you trust that folder: the prompt is taken once you have answered.'),
+    d.why && el('div', { class: 'note info' }, d.why),
+    el('div', { class: 'where' }, 'The prompt'),
+    // a prompt is sentences, not a command: it wraps, so all of it can be read without scrolling sideways
+    el('div', { class: 'wrapcode' }, codeBlock(d.prompt, 'The prompt the assistant is given')),
+    el('p', { class: 'muted small tight' }, 'These rules are added to every prompt: ' + d.rules),
+    run && [el('div', { class: 'where' }, 'The command that starts it' + (S.aim.label ? ' on ' + S.aim.label : '')), codeBlock(run.text, 'The exact command')],
+    run ? el('div', { class: 'row wrap acts' },
+      btn(host ? 'Run on ' + host : 'Run on…', () => send('run', Object.assign({ id: d.id }, host ? { host } : {}))),
+      addButton({ command: d.id }),
+      btn('Copy Prompt', () => send('copy', { kind: 'command', id: d.id, prompt: true }), 'ghost')) : null,
+  ];
+}
+
 function commandBody(d) {
+  if (d.prompt) return promptBody(d);
   const host = S.aim.host;
   const several = d.texts.length > 1;
   const cls = { safe: '', changes: '', destructive: ' bad' }[d.danger] || '';
@@ -392,7 +424,7 @@ function renderDetail() {
   }
   const of = sel.kind === 'app' ? 'apps' : 'commands';
   const it = (sel.kind === 'app' ? S.apps : S.commands).find(x => x.id === sel.id);
-  if (!it) {
+  if (!it || (sel.kind === 'command' && !inTab(it, tab))) {
     // it is gone from the catalog
     sel = null;
     detail = null;
@@ -423,7 +455,8 @@ function renderDetail() {
 
 /** The card that is open belongs to the other tab: it goes, or the new tab would seem to hold it. */
 function dropCard() {
-  if (sel && sel.kind !== kind()) {
+  const shown = sel && sel.kind === 'command' && S ? S.commands.find(x => x.id === sel.id) : null;
+  if (sel && (sel.kind !== kind() || (shown && !inTab(shown, tab)))) {
     sel = null;
     detail = null;
     way = '';
@@ -443,10 +476,11 @@ function setTab(next) {
 }
 
 function renderTabs() {
-  const tabs = seg([{ v: 'apps', l: `Apps ${S.apps.length}` }, { v: 'commands', l: `Commands ${S.commands.length}` }], tab, setTab);
+  const prompts = S.commands.filter(it => it.prompt).length;
+  const tabs = seg([{ v: 'apps', l: `Apps ${S.apps.length}` }, { v: 'commands', l: `Commands ${S.commands.length - prompts}` }, { v: 'prompts', l: `AI Prompts ${prompts}` }], tab, setTab);
   tabs.setAttribute('aria-label', 'What to show');
   fill(document.getElementById('tabs'), tabs);
-  document.getElementById('q').placeholder = tab === 'apps' ? 'Search apps' : 'Search commands';
+  document.getElementById('q').placeholder = tab === 'apps' ? 'Search apps' : tab === 'prompts' ? 'Search prompts' : 'Search commands';
 }
 
 function renderAim() {
@@ -598,7 +632,7 @@ window.addEventListener('message', ({ data }) => {
       renderDetail();
     }
   } else if (data.type === 'show') {
-    if (data.tab === 'apps' || data.tab === 'commands') tab = data.tab;
+    if (data.tab === 'apps' || data.tab === 'commands' || data.tab === 'prompts') tab = data.tab;
     dropCard();
     keep();
     render();

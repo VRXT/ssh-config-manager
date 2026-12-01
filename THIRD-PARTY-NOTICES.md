@@ -4,7 +4,7 @@ SSH Config Manager ships the following material made by others.
 
 ## App logos in the Market (`media/logos`)
 
-39 of the 65 apps of the Market show a logo. The 39 files come from two places: 35 from Simple Icons, and 4 from the projects themselves. The other 26 apps show an outline icon (see "Icons" below): the tool has no logo of its own, or its logo was left out because the rules of its owner ask for permission, no licence is named for the file, the rules could not be read, or the logo cannot be read at the size of a tile.
+39 of the 80 apps of the Market show a logo. The 39 files come from two places: 35 from Simple Icons, and 4 from the projects themselves. The other 41 apps show an outline icon (see "Icons" below): the tool has no logo of its own, or its logo was left out because the rules of its owner ask for permission, no licence is named for the file, the rules could not be read, or the logo cannot be read at the size of a tile.
 
 All product names and logos are trademarks or registered trademarks of their owners. The logos are used only to identify the software an entry of the Market installs. Their use does not mean that the owners are connected with this extension or endorse it.
 

@@ -4,8 +4,11 @@ import { Host, connectName } from './sshConfig';
 import {
   ConnectHow, DENSITIES, START_CLICKS, START_MODES, StartMode, Status, buildStartModel, primaryAction, pushRecent, readRecent, recentCount,
   startClick, startDensity, startMode,
+  openOnStartMode,
 } from './startModel';
 import { Store, collapseHome } from './store';
+import { httpsGet } from './catalogService';
+import { QUOTES_MAX_BYTES, QUOTES_URL, QUOTE_KEY, QUOTE_MODES, QuoteMode, dayOf, parseQuotes, pickQuote, quoteLabel, quoteMode, readKept, shouldFetchQuotes } from './quotes';
 import { page, webviewOptions } from './ui';
 
 export const RECENT_KEY = 'start.recent';
@@ -27,7 +30,7 @@ export interface StartActions {
 }
 
 /** The home page settings, as stored (per computer) under `sshManager.startPage.*`. */
-export function startSettings(): { open: StartMode; click: ReturnType<typeof startClick>; banner: boolean; density: ReturnType<typeof startDensity>; recent: number } {
+export function startSettings(): { open: StartMode; click: ReturnType<typeof startClick>; banner: boolean; density: ReturnType<typeof startDensity>; recent: number; quote: QuoteMode } {
   const cfg = vscode.workspace.getConfiguration('sshManager');
   return {
     open: startMode(cfg.get('startPage.open')),
@@ -35,6 +38,7 @@ export function startSettings(): { open: StartMode; click: ReturnType<typeof sta
     banner: cfg.get<boolean>('startPage.banner') !== false,
     density: startDensity(cfg.get('startPage.density')),
     recent: recentCount(cfg.get('startPage.recent')),
+    quote: quoteMode(cfg.get('startPage.quote')),
   };
 }
 
@@ -45,12 +49,16 @@ export async function setStartSetting(key: string, value: unknown): Promise<bool
     (key === 'click' && (START_CLICKS as readonly string[]).includes(String(value))) ||
     (key === 'density' && (DENSITIES as readonly string[]).includes(String(value))) ||
     (key === 'banner' && typeof value === 'boolean') ||
+    (key === 'quote' && (QUOTE_MODES as readonly string[]).includes(String(value))) ||
     (key === 'recent' && [0, 4, 8, 12].includes(Number(value)));
   if (ok) {
     await vscode.workspace.getConfiguration('sshManager').update(`startPage.${key}`, key === 'recent' ? Number(value) : value, vscode.ConfigurationTarget.Global);
   }
   return ok;
 }
+
+/** After a request for the quotes that failed, the next one waits this long. */
+const QUOTE_RETRY_MS = 60 * 60 * 1000;
 
 /**
  * The home page: every host on one screen, favorites and recent ones first, a search box that
@@ -67,8 +75,47 @@ export class StartPage implements vscode.Disposable {
   constructor(private readonly context: vscode.ExtensionContext, private readonly store: Store, private readonly actions: StartActions) {
     this.subs.push(
       store.onDidChange(() => this.post()),
-      vscode.workspace.onDidChangeConfiguration(e => e.affectsConfiguration('sshManager') && this.post()),
+      vscode.workspace.onDidChangeConfiguration(e => {
+        if (e.affectsConfiguration('sshManager')) {
+          this.post();
+          // the quote was switched on: it is asked for now, not at the next start
+          void this.refreshQuote();
+        }
+      }),
     );
+  }
+
+  private fetchingQuote = false;
+  private quoteTriedAt = 0;
+  /** stands in for the request in the tests */
+  fetchQuotes = httpsGet;
+
+  /**
+   * Asks GitHub for today's quotes when the page is on screen, a quote is wanted and none was
+   * fetched today. One file of the extension's own repository, over https; never the two sites
+   * themselves. A request that fails is tried again an hour later at the earliest, and the page
+   * goes on showing the quote it had.
+   */
+  private async refreshQuote(now = new Date()): Promise<void> {
+    const mode = startSettings().quote;
+    const kept = readKept(this.context.globalState.get(QUOTE_KEY));
+    if (!this.panel?.visible || this.fetchingQuote || !shouldFetchQuotes(mode, kept, dayOf(now)) || now.getTime() - this.quoteTriedAt < QUOTE_RETRY_MS) {
+      return;
+    }
+    this.fetchingQuote = true;
+    this.quoteTriedAt = now.getTime();
+    try {
+      const r = await this.fetchQuotes(QUOTES_URL, { timeoutMs: 8000, maxBytes: QUOTES_MAX_BYTES });
+      const quotes = r.status === 200 && typeof r.body === 'string' ? parseQuotes(r.body) : undefined;
+      if (quotes) {
+        await this.context.globalState.update(QUOTE_KEY, { day: dayOf(now), quotes });
+        this.post();
+      }
+    } catch {
+      // no network, or the file is not there yet: the page shows what it had, or no quote
+    } finally {
+      this.fetchingQuote = false;
+    }
   }
 
   get visible(): boolean {
@@ -117,12 +164,17 @@ export class StartPage implements vscode.Disposable {
     panel.iconPath = vscode.Uri.joinPath(uri, 'media', 'icon.png');
     panel.webview.html = page(panel.webview, uri, { title: 'SCM Home', scripts: ['components.js', 'start.js'], styles: ['start.css'] });
     panel.webview.onDidReceiveMessage(msg => void this.handle(msg));
-    panel.onDidChangeViewState(() => this.visibility.fire(panel.visible));
+    panel.onDidChangeViewState(() => {
+      this.visibility.fire(panel.visible);
+      // a page left open over midnight gets the new day's quote when it is looked at again
+      void this.refreshQuote();
+    });
     panel.onDidDispose(() => {
       this.panel = undefined;
       this.visibility.fire(false);
     });
     this.visibility.fire(true);
+    void this.refreshQuote();
   }
 
   private state(webview: vscode.Webview): object {
@@ -139,6 +191,8 @@ export class StartPage implements vscode.Disposable {
       art: { banner: art('start'), empty: art('start-empty') },
       primary: primaryAction(o.click, store.doc.settings.click),
       opts: o,
+      // the quote of the day, when one is wanted and there is one: plain text and the name of the site it is from
+      quote: (q => (q ? { text: q.text, from: quoteLabel(q.source) } : null))(pickQuote(o.quote, readKept(this.context.globalState.get(QUOTE_KEY)), dayOf(now))),
       collapsed: Array.isArray(collapsed) ? collapsed.filter(x => typeof x === 'string') : [],
       config: collapseHome(store.configPath),
       error: store.problem ? store.problem.why + (store.problem.retrying ? ' Trying again by itself.' : '') : '',
@@ -200,6 +254,22 @@ export class StartPage implements vscode.Disposable {
       case 'settings':
         await vscode.commands.executeCommand('sshManager.settingsPage', 'home');
         return;
+      case 'openOnStart': {
+        // the checkbox of the page: ticked is "in a window with nothing open" (a choice of "every window" is kept), not ticked is "never"
+        const cfg = vscode.workspace.getConfiguration('sshManager');
+        const now = startMode(cfg.get('startPage.open'));
+        const next = openOnStartMode(now, msg.on === true);
+        if (next !== now) {
+          try {
+            await cfg.update('startPage.open', next, vscode.ConfigurationTarget.Global);
+          } catch (e: any) {
+            void vscode.window.showErrorMessage(`SSH Config Manager: could not save the setting: ${e?.message ?? e}`);
+          }
+        }
+        // the page shows what is saved, also when nothing could be
+        this.post();
+        return;
+      }
       case 'command': {
         const allowed = ['sshManager.refresh', 'sshManager.showLog', 'sshManager.addHost', 'sshManager.addGroup', 'sshManager.wizard', 'sshManager.openConfig', 'sshManager.hosts.focus'];
         if (allowed.includes(String(msg.id))) {

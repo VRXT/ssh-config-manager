@@ -55,6 +55,8 @@ function size(bytes: number): string {
 export class Panels implements vscode.Disposable {
   private settingsPanel: vscode.WebviewPanel | undefined;
   private wizardPanel: vscode.WebviewPanel | undefined;
+  /** what the wizard page shows: the whole setup, or the tour of what an update brought */
+  private wizardMode: 'setup' | 'update' = 'setup';
   private readonly subs: vscode.Disposable[] = [];
   /** the "Scripts & Market" section asked for the catalogs: from then on they are kept up to date for it */
   private wantsCatalogs = false;
@@ -93,15 +95,22 @@ export class Panels implements vscode.Disposable {
     }
   }
 
-  /** Opens the setup wizard. `restart` goes back to its first step. */
-  showWizard(restart = false): void {
+  /**
+   * Opens the setup wizard. `restart` goes back to its first step. `mode` "update" is the short tour
+   * of what a new version brought: the same page with only the steps that are new.
+   */
+  showWizard(restart = false, mode: 'setup' | 'update' = 'setup'): void {
+    this.wizardMode = mode;
     if (!this.wizardPanel) {
       this.wizardPanel = this.create('sshManager.wizard', 'SCM Setup', ['components.js', 'wizard.js']);
       this.wizardPanel.onDidDispose(() => (this.wizardPanel = undefined));
     } else if (restart) {
       void this.wizardPanel.webview.postMessage({ type: 'restart' });
     }
+    this.wizardPanel.title = mode === 'update' ? 'SCM What’s New' : 'SCM Setup';
     this.wizardPanel.reveal();
+    // an open page learns which of the two it is now
+    this.post();
   }
 
   private create(viewType: string, title: string, scripts: string[]): vscode.WebviewPanel {
@@ -220,6 +229,7 @@ export class Panels implements vscode.Disposable {
     const now = new Date();
     return {
       version: String(this.context.extension.packageJSON.version ?? ''),
+      wizardMode: this.wizardMode,
       art: artUris(webview, this.context.extensionUri),
       config: {
         path: collapseHome(store.configPath),

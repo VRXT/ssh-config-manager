@@ -178,19 +178,36 @@ export function pickedByFamily(script: Script): boolean {
 }
 
 /**
- * What stands at the prompt of a terminal, from `ps -o pgid=,tpgid=,comm= -p <pid of its shell>`:
- * the shell's name (`zsh`, `bash`) when the shell itself is what the terminal talks to, undefined
- * when something else is in front (ssh, tmux, a container's shell, an editor), when the line cannot
- * be read, or when the program is not a shell that is known. A terminal whose own shell is in front
- * is a shell on this computer: what is typed there is read by it and by nothing else.
+ * What stands at the prompt of a terminal, from `ps -A -o pid=,pgid=,tpgid=,comm=` and the process
+ * id of the terminal's shell: the shell's name (`zsh`, `bash`) when the shell, and nothing but the
+ * shell, is what the terminal talks to. Undefined when something else is in front (ssh, tmux, a
+ * container's shell, an editor), when another process shares the shell's group (a shell that was
+ * started to run a command, as `bash -c 'ssh host'` or a launcher script, keeps what it runs in its
+ * own group), when the list cannot be read, or when the program is not a shell that is known. A
+ * terminal whose own shell alone is in front is a shell on this computer: what is typed there is
+ * read by it and by nothing else.
  */
-export function shellAtPrompt(ps: string): string | undefined {
-  const m = /^\s*(\d+)\s+(\d+)\s+(\S.*?)\s*$/.exec(ps.split(/\r?\n/).find(l => l.trim() !== '') ?? '');
-  if (!m || m[1] !== m[2] || m[1] === '0') {
+export function shellAtPrompt(ps: string, pid: number): string | undefined {
+  let shell: { pgid: string; comm: string } | undefined;
+  const groups = new Map<string, number>();
+  for (const line of ps.split(/\r?\n/)) {
+    const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S.*?)\s*$/.exec(line);
+    if (!m) {
+      continue;
+    }
+    groups.set(m[2], (groups.get(m[2]) ?? 0) + 1);
+    if (Number(m[1]) === pid) {
+      if (m[2] !== m[3] || m[2] === '0') {
+        return undefined;
+      }
+      shell = { pgid: m[2], comm: m[4] };
+    }
+  }
+  if (!shell || groups.get(shell.pgid) !== 1) {
     return undefined;
   }
   // a login shell is listed as `-zsh`, and a Mac lists the whole path
-  const name = (m[3].split('/').pop() ?? '').replace(/^-/, '');
+  const name = (shell.comm.split('/').pop() ?? '').replace(/^-/, '');
   return /^(sh|bash|zsh|dash|ksh|fish)$/.test(name) ? name : undefined;
 }
 

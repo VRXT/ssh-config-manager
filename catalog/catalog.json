@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": 1,
+  "version": 2,
   "name": "SSH Config Manager",
   "categories": [
     {
@@ -104,6 +104,46 @@
     {
       "id": "windows",
       "title": "Windows"
+    },
+    {
+      "id": "ai-health",
+      "title": "Health Check"
+    },
+    {
+      "id": "ai-network",
+      "title": "Network"
+    },
+    {
+      "id": "ai-performance",
+      "title": "Performance and Tuning"
+    },
+    {
+      "id": "ai-security",
+      "title": "Security Review"
+    },
+    {
+      "id": "ai-logs",
+      "title": "Logs and Errors"
+    },
+    {
+      "id": "ai-docker",
+      "title": "Docker and Containers"
+    },
+    {
+      "id": "ai-web",
+      "title": "Web Servers"
+    },
+    {
+      "id": "ai-databases",
+      "title": "Databases"
+    },
+    {
+      "id": "ai-storage",
+      "title": "Disk and Backups"
+    },
+    {
+      "id": "ai-code",
+      "title": "Code and Deploys"
     }
   ],
   "apps": [
@@ -3323,6 +3363,380 @@
         }
       ],
       "notes": "The server needs a working NVIDIA driver first: 'nvidia-smi' must show the card. The last step restarts Docker, which restarts every running container. To try it afterwards, run: docker run --rm --gpus all ubuntu nvidia-smi"
+    },
+    {
+      "id": "claude-code",
+      "name": "Claude Code",
+      "description": "Anthropic's AI coding assistant for the terminal",
+      "category": "ai",
+      "homepage": "https://claude.com/product/claude-code",
+      "docs": "https://code.claude.com/docs/en/setup",
+      "check": "\"$HOME/.local/bin/claude\" --version || claude --version",
+      "pkg": {
+        "winget": "Anthropic.ClaudeCode"
+      },
+      "variants": [
+        {
+          "id": "script",
+          "label": "Official install script",
+          "pm": [
+            "apt",
+            "dnf",
+            "yum",
+            "zypper",
+            "pacman",
+            "apk",
+            "brew"
+          ],
+          "as": "user",
+          "install": [
+            "tmp=$(mktemp)",
+            "curl -fsSL https://claude.ai/install.sh -o \"$tmp\"",
+            "bash \"$tmp\"",
+            "rm -f \"$tmp\""
+          ],
+          "uninstall": [
+            "rm -f \"$HOME/.local/bin/claude\"",
+            "rm -rf \"$HOME/.local/share/claude\""
+          ],
+          "flags": [
+            "remote-script",
+            "user-scope",
+            "auto-updates",
+            "telemetry"
+          ],
+          "scriptUrl": "https://claude.ai/install.sh",
+          "note": "Claude Code is installed for your user only, in ~/.local/bin and ~/.local/share/claude, and updates itself. The script needs bash and curl. If 'claude' is not found afterwards, add ~/.local/bin to your PATH. Removing it leaves your settings in ~/.claude."
+        }
+      ],
+      "notes": "Run 'claude' on the server and sign in the first time: it needs a Claude subscription or an Anthropic API key. What it reads in your files and commands is sent to Anthropic. It asks before it changes a file or runs a command that is more than reading. The first time it starts in a folder it asks whether you trust that folder."
+    },
+    {
+      "id": "codex",
+      "name": "Codex",
+      "description": "OpenAI's AI coding assistant for the terminal",
+      "category": "ai",
+      "homepage": "https://developers.openai.com/codex",
+      "docs": "https://github.com/openai/codex#readme",
+      "check": "codex --version || \"$HOME/.local/bin/codex\" --version",
+      "pkg": {
+        "brew": "codex"
+      },
+      "variants": [
+        {
+          "id": "script",
+          "label": "Official install script",
+          "pm": [
+            "apt",
+            "dnf",
+            "yum",
+            "zypper",
+            "pacman",
+            "apk"
+          ],
+          "as": "user",
+          "install": [
+            "tmp=$(mktemp)",
+            "curl -fsSL https://chatgpt.com/codex/install.sh -o \"$tmp\"",
+            "sh \"$tmp\"",
+            "rm -f \"$tmp\""
+          ],
+          "flags": [
+            "remote-script",
+            "user-scope",
+            "telemetry",
+            "no-uninstall"
+          ],
+          "scriptUrl": "https://chatgpt.com/codex/install.sh",
+          "note": "Codex is installed for your user only. The script needs curl. If 'codex' is not found afterwards, log in again so that your PATH is read anew."
+        },
+        {
+          "id": "npm",
+          "label": "npm package (needs Node.js)",
+          "pm": [
+            "*"
+          ],
+          "as": "user",
+          "install": [
+            "npm install -g @openai/codex"
+          ],
+          "uninstall": [
+            "npm uninstall -g @openai/codex"
+          ],
+          "flags": [
+            "user-scope",
+            "telemetry"
+          ],
+          "note": "Needs Node.js with npm on the server, and an npm that installs global packages without root (nvm does). Install Node.js from the Market first when it is missing."
+        }
+      ],
+      "notes": "Run 'codex' on the server and sign in the first time: it needs a ChatGPT plan or an OpenAI API key. What it reads in your files and commands is sent to OpenAI. It asks before it changes a file or runs a command outside its sandbox. The first time it starts in a folder it asks whether you trust that folder."
+    },
+    {
+      "id": "dns-tools",
+      "name": "DNS tools (dig)",
+      "description": "dig, host and nslookup for looking up DNS records",
+      "category": "network",
+      "homepage": "https://www.isc.org/bind/",
+      "docs": "https://bind9.readthedocs.io/en/latest/manpages.html",
+      "check": "dig -v",
+      "pkg": {
+        "apt": "dnsutils",
+        "dnf": "bind-utils",
+        "yum": "bind-utils",
+        "zypper": "bind-utils",
+        "pacman": "bind",
+        "apk": "bind-tools",
+        "brew": "bind"
+      }
+    },
+    {
+      "id": "tcpdump",
+      "name": "tcpdump",
+      "description": "Capture and print network packets",
+      "category": "network",
+      "homepage": "https://www.tcpdump.org",
+      "docs": "https://www.tcpdump.org/manpages/tcpdump.1.html",
+      "check": "tcpdump --version",
+      "pkg": {
+        "apt": "tcpdump",
+        "dnf": "tcpdump",
+        "yum": "tcpdump",
+        "zypper": "tcpdump",
+        "pacman": "tcpdump",
+        "apk": "tcpdump",
+        "brew": "tcpdump",
+        "opkg": "tcpdump"
+      },
+      "flags": [
+        "root",
+        "network"
+      ],
+      "notes": "tcpdump needs root to capture. What it prints can hold passwords and other data that is sent without encryption."
+    },
+    {
+      "id": "whois",
+      "name": "whois",
+      "description": "Look up who registered a domain or an IP address",
+      "category": "network",
+      "homepage": "https://github.com/rfc1036/whois",
+      "docs": "https://manpages.debian.org/whois",
+      "check": "command -v whois",
+      "pkg": {
+        "apt": "whois",
+        "dnf": "whois",
+        "yum": "whois",
+        "zypper": "whois",
+        "pacman": "whois",
+        "apk": "whois",
+        "brew": "whois"
+      },
+      "epel": true
+    },
+    {
+      "id": "socat",
+      "name": "socat",
+      "description": "Relay data between two sockets, ports or files",
+      "category": "network",
+      "homepage": "https://repo.or.cz/socat.git",
+      "docs": "https://manpages.debian.org/socat",
+      "check": "socat -V",
+      "pkg": {
+        "apt": "socat",
+        "dnf": "socat",
+        "yum": "socat",
+        "zypper": "socat",
+        "pacman": "socat",
+        "apk": "socat",
+        "brew": "socat",
+        "pkg": "socat"
+      }
+    },
+    {
+      "id": "screen",
+      "name": "GNU Screen",
+      "description": "Keep terminal sessions running after you disconnect",
+      "category": "essentials",
+      "homepage": "https://www.gnu.org/software/screen/",
+      "docs": "https://www.gnu.org/software/screen/manual/screen.html",
+      "check": "screen --version",
+      "pkg": {
+        "apt": "screen",
+        "dnf": "screen",
+        "yum": "screen",
+        "zypper": "screen",
+        "pacman": "screen",
+        "apk": "screen",
+        "brew": "screen",
+        "pkg": "screen"
+      },
+      "epel": true
+    },
+    {
+      "id": "mc",
+      "name": "Midnight Commander",
+      "description": "Two-pane file manager for the terminal",
+      "category": "essentials",
+      "homepage": "https://midnight-commander.org",
+      "docs": "https://manpages.debian.org/mc",
+      "check": "mc --version",
+      "pkg": {
+        "apt": "mc",
+        "dnf": "mc",
+        "yum": "mc",
+        "zypper": "mc",
+        "pacman": "mc",
+        "apk": "mc",
+        "pkg": "mc",
+        "brew": "midnight-commander"
+      }
+    },
+    {
+      "id": "rclone",
+      "name": "rclone",
+      "description": "Copy and sync files to and from cloud storage",
+      "category": "essentials",
+      "homepage": "https://rclone.org",
+      "docs": "https://rclone.org/install/",
+      "check": "rclone version",
+      "pkg": {
+        "apt": "rclone",
+        "dnf": "rclone",
+        "yum": "rclone",
+        "zypper": "rclone",
+        "pacman": "rclone",
+        "apk": "rclone",
+        "brew": "rclone",
+        "pkg": "rclone",
+        "winget": "Rclone.Rclone"
+      },
+      "epel": true
+    },
+    {
+      "id": "restic",
+      "name": "restic",
+      "description": "Fast, encrypted backups to local disks and cloud storage",
+      "category": "essentials",
+      "homepage": "https://restic.net",
+      "docs": "https://restic.readthedocs.io/en/stable/020_installation.html",
+      "check": "restic version",
+      "pkg": {
+        "apt": "restic",
+        "dnf": "restic",
+        "yum": "restic",
+        "zypper": "restic",
+        "pacman": "restic",
+        "apk": "restic",
+        "brew": "restic",
+        "pkg": "restic",
+        "winget": "restic.restic"
+      },
+      "epel": true
+    },
+    {
+      "id": "lazygit",
+      "name": "lazygit",
+      "description": "Simple terminal UI for Git",
+      "category": "devtools",
+      "homepage": "https://github.com/jesseduffield/lazygit",
+      "docs": "https://github.com/jesseduffield/lazygit#installation",
+      "check": "lazygit --version",
+      "pkg": {
+        "pacman": "lazygit",
+        "apk": "lazygit",
+        "brew": "lazygit",
+        "pkg": "lazygit",
+        "winget": "JesseDuffield.lazygit",
+        "scoop": "lazygit"
+      }
+    },
+    {
+      "id": "httpie",
+      "name": "HTTPie",
+      "description": "Friendly command-line HTTP client for testing APIs",
+      "category": "devtools",
+      "homepage": "https://httpie.io",
+      "docs": "https://httpie.io/docs/cli/installation",
+      "check": "http --version",
+      "pkg": {
+        "apt": "httpie",
+        "dnf": "httpie",
+        "pacman": "httpie",
+        "apk": "httpie",
+        "brew": "httpie"
+      }
+    },
+    {
+      "id": "ansible",
+      "name": "Ansible",
+      "description": "Automate the setup of servers from simple playbooks",
+      "category": "devtools",
+      "homepage": "https://www.ansible.com",
+      "docs": "https://docs.ansible.com/ansible/latest/installation_guide/installation_distros.html",
+      "check": "ansible --version",
+      "pkg": {
+        "apt": "ansible",
+        "dnf": "ansible-core",
+        "yum": "ansible",
+        "zypper": "ansible",
+        "pacman": "ansible",
+        "apk": "ansible",
+        "brew": "ansible"
+      },
+      "epel": true
+    },
+    {
+      "id": "lynis",
+      "name": "Lynis",
+      "description": "Security audit that checks how a server is hardened",
+      "category": "security",
+      "homepage": "https://cisofy.com/lynis/",
+      "docs": "https://cisofy.com/documentation/lynis/",
+      "check": "lynis --version",
+      "pkg": {
+        "apt": "lynis",
+        "dnf": "lynis",
+        "yum": "lynis",
+        "zypper": "lynis",
+        "pacman": "lynis",
+        "apk": "lynis",
+        "brew": "lynis"
+      },
+      "epel": true,
+      "notes": "Run 'lynis audit system' as root for a full report. It only reads; it changes nothing."
+    },
+    {
+      "id": "haproxy",
+      "name": "HAProxy",
+      "description": "Fast load balancer and reverse proxy for TCP and HTTP",
+      "category": "web",
+      "homepage": "https://www.haproxy.org",
+      "docs": "https://docs.haproxy.org",
+      "check": "haproxy -v",
+      "pkg": {
+        "apt": "haproxy",
+        "dnf": "haproxy",
+        "yum": "haproxy",
+        "zypper": "haproxy",
+        "pacman": "haproxy",
+        "apk": "haproxy",
+        "brew": "haproxy",
+        "pkg": "haproxy"
+      },
+      "service": {
+        "apt": "haproxy",
+        "dnf": "haproxy",
+        "yum": "haproxy",
+        "zypper": "haproxy",
+        "pacman": "haproxy",
+        "apk": "haproxy",
+        "pkg": "haproxy"
+      },
+      "flags": [
+        "root",
+        "service",
+        "opens-port"
+      ]
     }
   ],
   "commands": [
@@ -5795,6 +6209,470 @@
       "needsRoot": false,
       "danger": "safe",
       "interactive": false
+    },
+    {
+      "id": "ai-health-check",
+      "pack": "ai-health",
+      "icon": "pulse",
+      "title": "Full health check",
+      "description": "Looks at load, memory, disk, services and recent errors, and says what needs attention.",
+      "prompt": "Do a health check of this server. Look at the system and kernel version, uptime and load, memory and swap, disk space and inodes, failed services, pending updates, and errors in the system log of the last 24 hours. Give me a short report: what is fine, what needs attention, ordered by how urgent it is."
+    },
+    {
+      "id": "ai-what-is-this-server",
+      "pack": "ai-health",
+      "icon": "info",
+      "title": "What is this server for",
+      "description": "Works out what the server runs and what it is used for.",
+      "prompt": "Work out what this server is used for. Look at the running services, listening ports, installed packages that are not part of the base system, containers, cron jobs and web or app directories. Give me a one-page overview I could hand to a new colleague."
+    },
+    {
+      "id": "ai-after-reboot",
+      "pack": "ai-health",
+      "icon": "debug-restart",
+      "title": "Check after a reboot",
+      "description": "Finds what did not come back after the last restart.",
+      "prompt": "This server was restarted recently. Check that everything came back: failed or inactive services that are enabled, containers that are not running but have a restart policy, mounts from fstab that are missing, and errors logged since boot. List what did not come back and the likely reason for each."
+    },
+    {
+      "id": "ai-pending-updates",
+      "pack": "ai-health",
+      "icon": "arrow-circle-up",
+      "title": "Review pending updates",
+      "description": "Lists the waiting updates and says which are security fixes.",
+      "prompt": "List the package updates that are waiting on this server. Say which ones are security fixes, which need a service restart or a reboot (kernel, libc, openssl, systemd), and whether a reboot is already pending. Suggest an order to apply them in, but do not apply anything."
+    },
+    {
+      "id": "ai-cron-review",
+      "pack": "ai-health",
+      "icon": "calendar",
+      "title": "Review scheduled jobs",
+      "description": "Lists every cron job and timer and points out the risky ones.",
+      "prompt": "List every scheduled job on this server: system crontabs, files in /etc/cron.*, the crontabs of users I am allowed to read, and systemd timers. For each one say what it does and when it runs. Point out jobs that fail, overlap, run as root without need, or call a script that does not exist."
+    },
+    {
+      "id": "ai-time-sync",
+      "pack": "ai-health",
+      "icon": "clockface",
+      "title": "Check the clock and time sync",
+      "description": "Checks time zone, clock drift and whether time sync works.",
+      "prompt": "Check the clock of this server: the time zone, whether time synchronisation is running (chrony, systemd-timesyncd or ntpd), which servers it uses, and how far the clock is off. Explain any problem and how to fix it."
+    },
+    {
+      "id": "ai-network-overview",
+      "pack": "ai-network",
+      "icon": "globe",
+      "title": "Explain the network setup",
+      "description": "Describes interfaces, addresses, routes and DNS in plain words.",
+      "prompt": "Describe the network setup of this server in plain words: its interfaces and addresses, the default route, DNS servers and search domains, and any VPN, bridge, bond or container networks. Draw a small text diagram of how traffic leaves the server."
+    },
+    {
+      "id": "ai-open-ports",
+      "pack": "ai-network",
+      "icon": "radio-tower",
+      "title": "Review listening ports",
+      "description": "Lists what listens on the network and what should not be reachable.",
+      "prompt": "List every port this server listens on, with the program behind it and whether it listens on all addresses or only on localhost. Compare that with the firewall rules. Tell me which services are reachable from outside and which of them probably should not be."
+    },
+    {
+      "id": "ai-slow-network",
+      "pack": "ai-network",
+      "icon": "dashboard",
+      "title": "Find out why the network is slow",
+      "description": "Checks latency, packet loss, DNS speed and interface errors.",
+      "prompt": "The network on this server feels slow. Check interface errors and drops, link speed and duplex, latency and packet loss to the gateway and to a public address, DNS lookup time, and the MTU. Tell me where the delay most likely is and what to check next."
+    },
+    {
+      "id": "ai-dns-problems",
+      "pack": "ai-network",
+      "icon": "search",
+      "title": "Diagnose DNS problems",
+      "description": "Checks how names are resolved and why lookups fail or are slow.",
+      "prompt": "Check how this server resolves names: /etc/resolv.conf, systemd-resolved or another local resolver, /etc/hosts and nsswitch. Test a few lookups against each configured DNS server and time them. Explain any failure or slowness and what would fix it."
+    },
+    {
+      "id": "ai-firewall-review",
+      "pack": "ai-network",
+      "icon": "shield",
+      "title": "Review the firewall rules",
+      "description": "Reads the firewall and explains what it lets in and out.",
+      "prompt": "Read the firewall of this server (ufw, firewalld, nftables or iptables, whichever is in use) and explain in plain words what is allowed in, what is allowed out and what is blocked. Point out rules that are wider than they need to be, rules that never match, and whether SSH would stay reachable if the firewall was reloaded."
+    },
+    {
+      "id": "ai-connection-refused",
+      "pack": "ai-network",
+      "icon": "plug",
+      "title": "Why can I not reach a service",
+      "description": "Walks from the service to the firewall to find where a connection stops.",
+      "prompt": "A service on this server cannot be reached from outside. Ask me which port or service it is. Then check step by step: is the program running, does it listen on that port and on which address, does the local firewall allow it, and is anything else such as SELinux, AppArmor or a container network in the way. Tell me where the connection stops."
+    },
+    {
+      "id": "ai-network-tuning",
+      "pack": "ai-network",
+      "icon": "graph-line",
+      "title": "Suggest network tuning",
+      "description": "Compares the kernel's network settings with what the server does.",
+      "prompt": "Look at the network settings of the kernel on this server (sysctl net.*), the connection counts and socket statistics, and what kind of traffic the server handles. Suggest tuning that would help this workload, each with the current value, the value you propose and the reason. Do not apply anything."
+    },
+    {
+      "id": "ai-vpn-check",
+      "pack": "ai-network",
+      "icon": "lock",
+      "title": "Check the VPN or tunnel",
+      "description": "Checks WireGuard, Tailscale or OpenVPN and why a peer is not reachable.",
+      "prompt": "Check the VPN or tunnel on this server (WireGuard, Tailscale, OpenVPN or an SSH tunnel, whichever exists): is it up, when was the last handshake, which routes does it add, and can the peers be reached. Explain anything that is broken. Do not print private keys."
+    },
+    {
+      "id": "ai-why-slow",
+      "pack": "ai-performance",
+      "icon": "flame",
+      "title": "Find out why the server is slow",
+      "description": "Finds whether CPU, memory, disk or network is the bottleneck.",
+      "prompt": "This server is slow. Find the bottleneck: check load against the number of CPUs, the busiest processes, memory pressure and swapping, disk I/O wait and the busiest disks, and network errors. Tell me the single most likely cause first, with the numbers that show it, then the next things to look at."
+    },
+    {
+      "id": "ai-memory-usage",
+      "pack": "ai-performance",
+      "icon": "chip",
+      "title": "Explain memory usage",
+      "description": "Shows what uses the memory and whether the server is short of it.",
+      "prompt": "Explain the memory usage of this server: how much is really used by programs, how much is cache, the biggest processes, swap use, and whether the out-of-memory killer has run recently. Tell me if the server is short of memory and what the best fix would be."
+    },
+    {
+      "id": "ai-cpu-usage",
+      "pack": "ai-performance",
+      "icon": "pulse",
+      "title": "Explain CPU usage",
+      "description": "Shows which processes use the CPU and whether that is normal.",
+      "prompt": "Look at the CPU use of this server over a short time: the busiest processes, user against system time, I/O wait, steal time on a virtual machine, and the load over 1, 5 and 15 minutes. Tell me what is using the CPU and whether it looks normal for what this server does."
+    },
+    {
+      "id": "ai-disk-io",
+      "pack": "ai-performance",
+      "icon": "database",
+      "title": "Find slow disk activity",
+      "description": "Finds which process and which disk cause I/O wait.",
+      "prompt": "Check disk activity on this server: which disks are busy, the wait and service times, which processes read and write the most, and whether a file system is nearly full or mounted with options that slow it down. Tell me what causes the I/O load."
+    },
+    {
+      "id": "ai-optimize-system",
+      "pack": "ai-performance",
+      "icon": "rocket",
+      "title": "Suggest system optimizations",
+      "description": "Proposes tuning for this server's workload, with reasons.",
+      "prompt": "Look at what this server does (web, database, containers, build machine) and at its kernel settings, limits, swap settings, I/O scheduler and service configuration. Suggest the five changes that would help performance the most. For each one give the current value, the proposed value, the expected gain and the risk. Do not apply anything."
+    },
+    {
+      "id": "ai-boot-time",
+      "pack": "ai-performance",
+      "icon": "history",
+      "title": "Why does it boot slowly",
+      "description": "Finds what takes the most time during start-up.",
+      "prompt": "Find out why this server takes long to start. Use systemd-analyze where it exists to list the slowest units and the chain that the boot waits for. Tell me which units are worth looking at and what could be done about each."
+    },
+    {
+      "id": "ai-process-review",
+      "pack": "ai-performance",
+      "icon": "tasklist",
+      "title": "Review running processes",
+      "description": "Lists what runs and points out what is unusual.",
+      "prompt": "List the processes running on this server, grouped by what they belong to. Point out anything unusual: processes that run for very long with high CPU or memory, zombies, several copies of something that should run once, and programs started from odd places such as /tmp."
+    },
+    {
+      "id": "ai-security-audit",
+      "pack": "ai-security",
+      "icon": "shield",
+      "title": "Security review",
+      "description": "Checks the basic hardening of the server and ranks what to fix.",
+      "prompt": "Do a security review of this server. Check pending security updates, the SSH server settings, users with a login shell or sudo rights, files with setuid, services reachable from the network, the firewall, and whether fail2ban, CrowdSec or similar is active. Give me a list of findings ranked by risk, each with a concrete fix. Do not change anything and do not print secrets."
+    },
+    {
+      "id": "ai-ssh-hardening",
+      "pack": "ai-security",
+      "icon": "key",
+      "title": "Review the SSH server settings",
+      "description": "Reads sshd_config and suggests safer settings without locking you out.",
+      "prompt": "Read the effective configuration of the SSH server (sshd -T where possible, else sshd_config and its includes). Say whether root login, password login, empty passwords and old ciphers are allowed, and who may log in. Suggest safer settings and for each one say whether it could lock me out. Do not edit the file and do not restart sshd."
+    },
+    {
+      "id": "ai-login-attempts",
+      "pack": "ai-security",
+      "icon": "sign-in",
+      "title": "Review login attempts",
+      "description": "Summarises failed and successful logins and where they came from.",
+      "prompt": "Look at the login records and the authentication log of this server for the last 7 days. Summarise failed logins by user name and source address, successful logins from addresses that appear only once, and any use of sudo that failed. Tell me whether anything looks like more than the usual background noise."
+    },
+    {
+      "id": "ai-users-and-sudo",
+      "pack": "ai-security",
+      "icon": "person",
+      "title": "Review users and sudo rights",
+      "description": "Lists accounts, who can become root and which accounts look forgotten.",
+      "prompt": "List the user accounts on this server that can log in, their groups, when they last logged in, and who can use sudo and for what. Point out accounts that look forgotten, accounts without a password, and sudo rules that give more than they need to. Do not print password hashes."
+    },
+    {
+      "id": "ai-exposed-secrets",
+      "pack": "ai-security",
+      "icon": "gist-secret",
+      "title": "Look for exposed secrets",
+      "description": "Looks for keys and passwords in places where others can read them.",
+      "prompt": "Look for secrets that are stored where they should not be: world-readable private keys and .env files, passwords in shell history or in process command lines, and config files with credentials that other users can read. Report the path and the kind of secret only. Never print the secret itself."
+    },
+    {
+      "id": "ai-compromise-check",
+      "pack": "ai-security",
+      "icon": "bug",
+      "title": "Check for signs of a break-in",
+      "description": "Looks for the common traces an attacker leaves behind.",
+      "prompt": "Check this server for common signs of a break-in: unknown users or SSH keys, cron jobs and systemd units that were added recently, processes running from /tmp or /dev/shm or with a deleted binary, unexpected listening ports and outgoing connections, and system binaries changed recently. Report what you find with the evidence, and say clearly what is only unusual and what is suspicious."
+    },
+    {
+      "id": "ai-file-permissions",
+      "pack": "ai-security",
+      "icon": "lock",
+      "title": "Review risky file permissions",
+      "description": "Finds world-writable files and wrong permissions on sensitive files.",
+      "prompt": "Check file permissions on this server: world-writable files and directories outside /tmp, setuid and setgid programs that are not part of a package, and wrong owners or modes on /etc/shadow, SSH keys, sudoers files and web roots. List what should be tightened and the exact mode it should have."
+    },
+    {
+      "id": "ai-tls-certificates",
+      "pack": "ai-security",
+      "icon": "verified",
+      "title": "Check TLS certificates",
+      "description": "Finds the certificates in use and when they expire.",
+      "prompt": "Find the TLS certificates this server uses (web servers, mail, databases, Let's Encrypt). For each one give the names it covers, who issued it, when it expires and whether renewal is set up and working. List the ones that expire within 30 days first."
+    },
+    {
+      "id": "ai-recent-errors",
+      "pack": "ai-logs",
+      "icon": "error",
+      "title": "Explain recent errors",
+      "description": "Reads the system log and explains the errors of the last day.",
+      "prompt": "Read the system log of this server for the last 24 hours and collect the errors and warnings. Group the ones that belong together, explain each group in plain words, and tell me which need action and which can be ignored."
+    },
+    {
+      "id": "ai-service-failed",
+      "pack": "ai-logs",
+      "icon": "debug-stop",
+      "title": "Why did a service fail",
+      "description": "Reads the status and log of a failed service and explains the cause.",
+      "prompt": "Find the services on this server that have failed or keep restarting. For each one read its status, its unit file and its recent log, and explain why it fails and what would fix it. If nothing has failed, ask me which service I mean."
+    },
+    {
+      "id": "ai-crash-investigation",
+      "pack": "ai-logs",
+      "icon": "bug",
+      "title": "Investigate a crash or restart",
+      "description": "Works out what happened before the server or a program went down.",
+      "prompt": "Something crashed or the server restarted unexpectedly. Look at the log from before the last boot, kernel messages, out-of-memory kills, core dumps and hardware errors. Build a timeline of what happened and tell me the most likely cause."
+    },
+    {
+      "id": "ai-log-noise",
+      "pack": "ai-logs",
+      "icon": "filter",
+      "title": "Find what fills the logs",
+      "description": "Finds the programs that write the most log lines and why.",
+      "prompt": "Find out what writes the most to the logs on this server: the biggest log files, the units with the most journal entries, and messages that repeat thousands of times. For the noisiest ones explain what the message means and how to stop it at the source."
+    },
+    {
+      "id": "ai-auth-log",
+      "pack": "ai-logs",
+      "icon": "account",
+      "title": "Summarise the authentication log",
+      "description": "Shows who logged in, who failed and what used sudo.",
+      "prompt": "Summarise the authentication log of the last 3 days: who logged in, from where and how (key or password), which sudo commands were run by whom, and failed attempts. Keep it short and point out anything unusual."
+    },
+    {
+      "id": "ai-docker-overview",
+      "pack": "ai-docker",
+      "icon": "vm",
+      "title": "Explain the Docker setup",
+      "description": "Lists containers, images, networks and volumes and how they fit together.",
+      "prompt": "Describe the Docker setup on this server: running and stopped containers, the compose projects they belong to, published ports, networks, volumes and bind mounts. Explain how the pieces fit together and point out containers that keep restarting."
+    },
+    {
+      "id": "ai-container-failing",
+      "pack": "ai-docker",
+      "icon": "debug-restart",
+      "title": "Why does a container keep restarting",
+      "description": "Reads the logs and settings of a failing container and explains the cause.",
+      "prompt": "Find the containers on this server that have exited or keep restarting. For each one look at its exit code, its last log lines, its health check and its resource limits, and explain why it fails and what would fix it."
+    },
+    {
+      "id": "ai-docker-disk",
+      "pack": "ai-docker",
+      "icon": "pie-chart",
+      "title": "What uses Docker's disk space",
+      "description": "Shows how much images, containers, volumes and build cache take.",
+      "prompt": "Show how much disk space Docker uses on this server: images, stopped containers, volumes, build cache and container logs. List the biggest items and say which are safe to remove and which hold data. Do not remove anything."
+    },
+    {
+      "id": "ai-docker-security",
+      "pack": "ai-docker",
+      "icon": "shield",
+      "title": "Review container security",
+      "description": "Checks for privileged containers, exposed sockets and open ports.",
+      "prompt": "Review the security of the containers on this server: containers that run privileged or as root, containers with the Docker socket or host paths mounted, ports published to all addresses, images with the tag latest or that are very old, and secrets passed as plain environment variables. Rank the findings by risk. Do not print the secrets."
+    },
+    {
+      "id": "ai-compose-review",
+      "pack": "ai-docker",
+      "icon": "file-text",
+      "title": "Review a compose file",
+      "description": "Reads the compose files and suggests improvements.",
+      "prompt": "Find the Docker Compose files on this server and review them: restart policies, health checks, resource limits, pinned image versions, volumes for data that must survive, and what is published to the network. Suggest improvements with the lines you would change. Do not edit the files."
+    },
+    {
+      "id": "ai-nginx-review",
+      "pack": "ai-web",
+      "icon": "browser",
+      "title": "Review the nginx configuration",
+      "description": "Reads the nginx config, explains the sites and finds mistakes.",
+      "prompt": "Read the nginx configuration of this server with all its includes. List the sites it serves, where each one points, and its TLS setup. Point out mistakes, settings that hurt security or performance, and anything that 'nginx -t' reports. Do not change the configuration and do not reload nginx."
+    },
+    {
+      "id": "ai-apache-review",
+      "pack": "ai-web",
+      "icon": "server",
+      "title": "Review the Apache configuration",
+      "description": "Reads the Apache config, explains the sites and finds mistakes.",
+      "prompt": "Read the Apache configuration of this server with all its includes and enabled modules. List the virtual hosts, where each one points, and its TLS setup. Point out mistakes and settings that hurt security or performance. Do not change the configuration and do not reload Apache."
+    },
+    {
+      "id": "ai-site-down",
+      "pack": "ai-web",
+      "icon": "warning",
+      "title": "Why is a website down",
+      "description": "Walks from the web server to the app to find why a site does not answer.",
+      "prompt": "A website on this server does not answer or shows an error. Ask me which address it is. Then check step by step: does the web server run, does it have a site for that name, what do its error and access logs say, is the app or upstream behind it running and reachable, and is the certificate valid. Tell me where it fails."
+    },
+    {
+      "id": "ai-web-errors",
+      "pack": "ai-web",
+      "icon": "error",
+      "title": "Summarise web server errors",
+      "description": "Groups the errors of the web server log and explains the common ones.",
+      "prompt": "Read the error log and the access log of the web server on this server for the last day. Group the errors and the 4xx and 5xx answers by cause and by address, give counts, and explain the most common ones and how to fix them."
+    },
+    {
+      "id": "ai-web-performance",
+      "pack": "ai-web",
+      "icon": "dashboard",
+      "title": "Tune the web server",
+      "description": "Suggests settings for workers, caching, compression and timeouts.",
+      "prompt": "Look at the web server on this server (nginx, Apache or Caddy), its worker and connection settings, compression, caching, keep-alive and timeouts, and at the traffic it gets. Suggest tuning for this server's CPU and memory, each with the current and the proposed value. Do not apply anything."
+    },
+    {
+      "id": "ai-postgres-health",
+      "pack": "ai-databases",
+      "icon": "database",
+      "title": "PostgreSQL health check",
+      "description": "Checks connections, slow queries, bloat and settings of PostgreSQL.",
+      "prompt": "Check the PostgreSQL server here, if I am allowed to connect: version, database sizes, connections against the limit, long-running queries and locks, tables that need vacuum, and the main memory settings compared with the machine's memory. Report what needs attention. Run only read-only statements and do not print passwords."
+    },
+    {
+      "id": "ai-mysql-health",
+      "pack": "ai-databases",
+      "icon": "table",
+      "title": "MySQL or MariaDB health check",
+      "description": "Checks connections, slow queries and settings of MySQL or MariaDB.",
+      "prompt": "Check the MySQL or MariaDB server here, if I am allowed to connect: version, database sizes, connections against the limit, long-running queries, the slow query log, and the main buffer settings compared with the machine's memory. Report what needs attention. Run only read-only statements and do not print passwords."
+    },
+    {
+      "id": "ai-redis-health",
+      "pack": "ai-databases",
+      "icon": "server-process",
+      "title": "Redis health check",
+      "description": "Checks memory, persistence and exposure of Redis or Valkey.",
+      "prompt": "Check the Redis or Valkey server here: version, memory use against its limit, the eviction policy, persistence settings and the last save, slow log entries, and whether it listens beyond localhost without a password. Report what needs attention. Use read-only commands only."
+    },
+    {
+      "id": "ai-db-tuning",
+      "pack": "ai-databases",
+      "icon": "graph",
+      "title": "Suggest database tuning",
+      "description": "Compares the database settings with the machine and the workload.",
+      "prompt": "Find the database servers on this machine and compare their memory, connection and I/O settings with the machine's CPU, memory and disks and with how busy they are. Suggest tuning, each with the current value, the proposed value and the reason. Do not change any setting and do not restart anything."
+    },
+    {
+      "id": "ai-disk-full",
+      "pack": "ai-storage",
+      "icon": "pie-chart",
+      "title": "What fills the disk",
+      "description": "Finds the directories and files that take the most space.",
+      "prompt": "A disk on this server is filling up. Show the use of every file system, then find the directories and files that take the most space on the fullest one, files that were deleted but are still held open, and logs or caches that grow. Tell me what is safe to clean and what is data. Do not delete anything."
+    },
+    {
+      "id": "ai-disk-health",
+      "pack": "ai-storage",
+      "icon": "heart",
+      "title": "Check disk health",
+      "description": "Reads SMART data and RAID status and warns about failing disks.",
+      "prompt": "Check the health of the disks in this server: SMART status where smartctl exists, software RAID (mdadm), ZFS or LVM status, file system errors in the kernel log, and how full each file system and its inodes are. Warn me about anything that points to a failing disk."
+    },
+    {
+      "id": "ai-backup-review",
+      "pack": "ai-storage",
+      "icon": "save",
+      "title": "Review the backups",
+      "description": "Finds out what is backed up, when it last worked and what is missing.",
+      "prompt": "Find out how this server is backed up: backup tools installed (restic, borg, rsync, rclone, database dumps), the jobs that run them, when each last ran successfully and where the copies go. Tell me what is not backed up at all and whether a restore was ever tested. Do not print repository passwords."
+    },
+    {
+      "id": "ai-mounts-review",
+      "pack": "ai-storage",
+      "icon": "folder-library",
+      "title": "Review mounts and fstab",
+      "description": "Explains what is mounted where and finds mistakes in fstab.",
+      "prompt": "List the file systems mounted on this server and compare them with /etc/fstab. Explain what each one is for, and point out entries that are missing, that would fail at boot, network mounts without sensible options, and mount options that hurt safety or speed. Do not edit fstab."
+    },
+    {
+      "id": "ai-explain-project",
+      "pack": "ai-code",
+      "icon": "book",
+      "title": "Explain the project in this folder",
+      "description": "Reads the code in the current folder and explains how it works.",
+      "prompt": "Read the project in the current folder and explain it: what it does, how it is laid out, how it is built, started and configured, and what it depends on. Keep it to one page and name the files I should read first."
+    },
+    {
+      "id": "ai-deploy-review",
+      "pack": "ai-code",
+      "icon": "rocket",
+      "title": "Review how the app is deployed",
+      "description": "Finds how the application is started, updated and kept running.",
+      "prompt": "Find out how the application on this server is deployed: where its code lives, how it is started (systemd unit, container, process manager), how it is updated, where its configuration and secrets come from, and where it logs. Point out weak spots such as running as root, no restart on failure, or no way back after a bad update. Do not print secrets."
+    },
+    {
+      "id": "ai-git-status",
+      "pack": "ai-code",
+      "icon": "git-branch",
+      "title": "Review the Git state of a repository",
+      "description": "Shows uncommitted changes, unpushed commits and how far behind the folder is.",
+      "prompt": "Look at the Git repository in the current folder: the branch, uncommitted and untracked files, commits that are not pushed, how far it is behind its remote, and stashes. Summarise the state and tell me whether it is safe to pull. Do not commit, pull, push or reset anything."
+    },
+    {
+      "id": "ai-env-config",
+      "pack": "ai-code",
+      "icon": "tools",
+      "title": "Review the app configuration",
+      "description": "Checks the configuration files of the app for mistakes, without showing secrets.",
+      "prompt": "Review the configuration of the application in the current folder: environment files, config files and the variables the code reads. Point out settings that are missing, values that look like development settings on a production server, and debug modes that are switched on. Name the keys only and never print the values of secrets."
+    },
+    {
+      "id": "ai-dependency-review",
+      "pack": "ai-code",
+      "icon": "package",
+      "title": "Review outdated dependencies",
+      "description": "Lists outdated and vulnerable dependencies of the project.",
+      "prompt": "Look at the dependencies of the project in the current folder (npm, pip, composer, go modules or whatever it uses). List the ones that are outdated, the ones with known security problems where the package manager can tell, and the major updates that would need code changes. Do not install or update anything."
+    },
+    {
+      "id": "ai-runtime-versions",
+      "pack": "ai-code",
+      "icon": "versions",
+      "title": "Check runtime versions",
+      "description": "Lists the installed language runtimes and which are out of support.",
+      "prompt": "List the language runtimes and tools installed on this server (Node.js, Python, PHP, Java, Go, Ruby, .NET) with their versions and where they come from. Say which versions are out of support and which the applications on this server actually use."
     }
   ]
 }

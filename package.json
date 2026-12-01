@@ -2,7 +2,7 @@
   "name": "ssh-config-manager",
   "displayName": "SSH Config Manager",
   "description": "SSH manager for VS Code: organize your ssh_config in a side bar with groups, icons, colors, tags, notes and favorites, stored as comments inside the config file itself. Connect in a terminal or via Remote-SSH.",
-  "version": "0.8.3",
+  "version": "0.9.0",
   "publisher": "vrxt",
   "author": {
     "name": "Mushari Alshqar"
@@ -258,6 +258,23 @@
           "type": "boolean",
           "default": true,
           "description": "Show the picture and totals at the top of the SCM Home page."
+        },
+        "sshManager.startPage.quote": {
+          "type": "string",
+          "enum": [
+            "off",
+            "random",
+            "developerExcuses",
+            "programmingExcuses"
+          ],
+          "enumDescriptions": [
+            "No quote, and nothing is asked for",
+            "A line from one of the two sites, the same one all day",
+            "A line from Developer Excuses",
+            "A line from Programming Excuses"
+          ],
+          "default": "random",
+          "description": "The quote of the day on the SCM Home page. It is read once a day from the extension's own repository on GitHub, which collects it from the two sites: the editor never contacts them."
         },
         "sshManager.startPage.density": {
           "type": "string",
@@ -544,6 +561,16 @@
       {
         "command": "sshManager.showLog",
         "title": "Show Log",
+        "category": "SSH Manager"
+      },
+      {
+        "command": "sshManager.feedback",
+        "title": "Send Feedback…",
+        "category": "SSH Manager"
+      },
+      {
+        "command": "sshManager.whatsNew",
+        "title": "What's New",
         "category": "SSH Manager"
       },
       {
@@ -973,6 +1000,32 @@
         "command": "sshManager.scriptDelete",
         "title": "Delete Script",
         "category": "SSH Manager"
+      },
+      {
+        "command": "sshManager.newScriptFolder",
+        "title": "New Folder…",
+        "category": "SSH Manager",
+        "icon": "$(new-folder)"
+      },
+      {
+        "command": "sshManager.scriptFolderNewSub",
+        "title": "New Subfolder…",
+        "category": "SSH Manager"
+      },
+      {
+        "command": "sshManager.scriptFolderRename",
+        "title": "Rename Folder…",
+        "category": "SSH Manager"
+      },
+      {
+        "command": "sshManager.scriptFolderColor",
+        "title": "Set Folder Color…",
+        "category": "SSH Manager"
+      },
+      {
+        "command": "sshManager.scriptFolderDelete",
+        "title": "Delete Folder…",
+        "category": "SSH Manager"
       }
     ],
     "submenus": [
@@ -1081,6 +1134,22 @@
           "when": "false"
         },
         {
+          "command": "sshManager.scriptFolderNewSub",
+          "when": "false"
+        },
+        {
+          "command": "sshManager.scriptFolderRename",
+          "when": "false"
+        },
+        {
+          "command": "sshManager.scriptFolderColor",
+          "when": "false"
+        },
+        {
+          "command": "sshManager.scriptFolderDelete",
+          "when": "false"
+        },
+        {
           "command": "sshManager.hostScriptsShow",
           "when": "false"
         },
@@ -1186,6 +1255,16 @@
           "group": "3_help@1"
         },
         {
+          "command": "sshManager.whatsNew",
+          "when": "view == sshManager.hosts",
+          "group": "3_help@8"
+        },
+        {
+          "command": "sshManager.feedback",
+          "when": "view == sshManager.hosts",
+          "group": "3_help@9"
+        },
+        {
           "command": "sshManager.home",
           "when": "view == sshManager.hosts",
           "group": "3_help@0"
@@ -1221,14 +1300,19 @@
           "group": "navigation@0"
         },
         {
-          "command": "sshManager.market",
+          "command": "sshManager.newScriptFolder",
           "when": "view == sshManager.scripts",
           "group": "navigation@1"
         },
         {
-          "command": "sshManager.scriptsLocation",
+          "command": "sshManager.market",
           "when": "view == sshManager.scripts",
           "group": "navigation@2"
+        },
+        {
+          "command": "sshManager.scriptsLocation",
+          "when": "view == sshManager.scripts",
+          "group": "navigation@3"
         },
         {
           "command": "sshManager.scriptsPage",
@@ -1401,6 +1485,26 @@
           "command": "sshManager.newScript",
           "when": "view == sshManager.scripts && viewItem == scriptFolder",
           "group": "1_add@1"
+        },
+        {
+          "command": "sshManager.scriptFolderNewSub",
+          "when": "view == sshManager.scripts && viewItem == scriptFolder",
+          "group": "1_add@2"
+        },
+        {
+          "command": "sshManager.scriptFolderRename",
+          "when": "view == sshManager.scripts && viewItem == scriptFolder",
+          "group": "2_edit@1"
+        },
+        {
+          "command": "sshManager.scriptFolderColor",
+          "when": "view == sshManager.scripts && viewItem == scriptFolder",
+          "group": "3_look@1"
+        },
+        {
+          "command": "sshManager.scriptFolderDelete",
+          "when": "view == sshManager.scripts && viewItem == scriptFolder",
+          "group": "9_delete@1"
         },
         {
           "command": "sshManager.connectTerminal",

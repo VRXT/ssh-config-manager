@@ -640,10 +640,90 @@ function placeholdersOf(p: Problems, w: string, v: unknown): Placeholder[] {
   return out;
 }
 
+/** The longest prompt a catalog may hold, in characters. */
+export const PROMPT_MAX = 1500;
+
+/**
+ * What every prompt of the Market ends with, whatever the catalog says: the assistant is to look
+ * and report, and to ask before anything else. It is part of the extension, not of a catalog, so a
+ * catalog cannot leave it out.
+ */
+export const PROMPT_RULES = 'Rules for this task: only read and report. Do not change, install, update, restart, stop or delete anything, '
+  + 'and do not print passwords, keys or tokens. If something should be fixed, explain the fix and ask me before you do it.';
+
+/** Where the assistants are installed for one user: a login without a terminal profile does not have these on PATH. */
+const ASSISTANT_PATH = 'PATH="$PATH:$HOME/.local/bin:$HOME/.codex/bin:$HOME/.npm-global/bin:/opt/homebrew/bin:/usr/local/bin"';
+
+/**
+ * The command a prompt runs: it starts the AI assistant that is installed on the server (Claude
+ * Code, else Codex) in its usual mode, where it asks before it runs anything that is not plain
+ * reading, and hands it the prompt with `PROMPT_RULES` after it. It says so and ends with status 1
+ * when neither is installed. The prompt stands in single quotes: nothing in it is read by the shell.
+ */
+export function promptCommand(prompt: string): string {
+  const words = `${prompt.trim()}\n\n${PROMPT_RULES}`.replace(/'/g, `'\\''`);
+  return [
+    ASSISTANT_PATH,
+    `scm_prompt='${words}'`,
+    'if command -v claude >/dev/null 2>&1; then',
+    'claude "$scm_prompt"',
+    'elif command -v codex >/dev/null 2>&1; then',
+    'codex "$scm_prompt"',
+    'else',
+    "echo 'No AI assistant is installed on this server. Install Claude Code or Codex from the Market first.' >&2",
+    'exit 1',
+    'fi',
+  ].join('\n');
+}
+
+/** A prompt for an AI assistant: a command whose text the extension makes from the prompt's words. */
+function promptOf(p: Problems, v: Record<string, unknown>, packs: CatalogGroup[]): CatalogCommand | undefined {
+  const before = p.list.length;
+  const cid = id(p, 'A prompt', own(v, 'id'));
+  const w = `Prompt ${quote(own(v, 'id'))}`;
+  const pack = own(v, 'pack');
+  if (typeof pack !== 'string' || !packs.some(g => g.id === pack)) {
+    p.add(`${w}: the pack ${quote(pack)} is not one of this catalog's packs.`);
+  }
+  const title = text(p, `${w}: the title`, own(v, 'title'), 'line', { max: 100 });
+  const description = text(p, `${w}: the description`, own(v, 'description'), 'line', { max: 500 });
+  const rawIcon = own(v, 'icon');
+  const icon = typeof rawIcon === 'string' && isCommandIcon(rawIcon) ? rawIcon : undefined;
+  // what it does is said by the extension, the same for every prompt: a catalog cannot make one that runs as root,
+  // that runs a command of its own, or that asks for an answer that would end up in the prompt
+  for (const key of ['cmd', 'variants', 'placeholders', 'needsRoot', 'runAs', 'danger', 'interactive', 'os', 'requires']) {
+    if (own(v, key) !== undefined) {
+      p.add(`${w}: a prompt cannot have "${key}".`);
+    }
+  }
+  const prompt = text(p, `${w}: the prompt`, own(v, 'prompt'), 'code', { max: PROMPT_MAX });
+  if (prompt !== undefined && /\{\{|\}\}/.test(prompt)) {
+    p.add(`${w}: the prompt must not hold {{ or }}.`);
+  }
+  // the words are handed to the assistant as one argument: a first character "-" would make them one of its options,
+  // and the rules that follow would then not arrive as part of the task
+  if (prompt !== undefined && !/^[\p{L}\p{N}"'“‘(]/u.test(prompt.trim())) {
+    p.add(`${w}: the prompt must start with a letter or a digit.`);
+  }
+  const note = text(p, `${w}: the note`, own(v, 'note'), 'text', { optional: true });
+  if (p.list.length > before || cid === undefined || title === undefined || description === undefined || prompt === undefined) {
+    return undefined;
+  }
+  return {
+    id: cid, pack: pack as string, ...(icon !== undefined ? { icon } : {}), title, description, os: ['linux', 'macos'],
+    requires: ['claude-or-codex'], cmd: promptCommand(prompt), needsRoot: false,
+    // the assistant asks before it changes anything, and it can: the command is shown before every first run like any other that may change things
+    danger: 'changes', interactive: true, ...(note !== undefined ? { note } : {}), prompt: prompt.trim(),
+  };
+}
+
 function commandOf(p: Problems, v: unknown, packs: CatalogGroup[]): CatalogCommand | undefined {
   if (!isObject(v)) {
     p.add('A command is not an object.');
     return undefined;
+  }
+  if (own(v, 'prompt') !== undefined) {
+    return promptOf(p, v, packs);
   }
   const before = p.list.length;
   const cid = id(p, 'A command', own(v, 'id'));
@@ -1767,6 +1847,21 @@ export const APP_ICONS: Readonly<Record<string, string>> = {
   fd: 'go-to-file',
   eza: 'list-unordered',
   'nvidia-container-toolkit': 'chip',
+  'claude-code': 'robot',
+  codex: 'code',
+  'dns-tools': 'book',
+  tcpdump: 'filter',
+  whois: 'question',
+  socat: 'plug',
+  screen: 'device-desktop',
+  mc: 'folder-opened',
+  rclone: 'export',
+  restic: 'archive',
+  lazygit: 'git-branch',
+  httpie: 'browser',
+  ansible: 'checklist',
+  lynis: 'beaker',
+  haproxy: 'server-process',
 };
 
 /** The whole of a logo file as Simple Icons writes it: a title and one outline on a 24 x 24 grid, nothing else. */
