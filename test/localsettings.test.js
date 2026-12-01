@@ -34,6 +34,16 @@ const KEEP = 'Keep Using It';
 const FOLLOW = 'Use What the Settings Say';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+/** Waits until `done()` holds, looking every few milliseconds, and for `ms` at the longest. */
+const until = async (done, ms) => {
+  const end = Date.now() + ms;
+  for (;;) {
+    let ok = false;
+    try { ok = !!done(); } catch { /* not there yet */ }
+    if (ok || Date.now() >= end) return;
+    await sleep(5);
+  }
+};
 /** a change of the settings that was made elsewhere has been taken (it waits for 300 ms of quiet) */
 const settled = () => sleep(420);
 /** something that was started and not waited for (the copy of the old names, an answer to a question) is done */
@@ -1132,7 +1142,9 @@ for (const c of [{ mode: 'copy' }, { mode: 'link' }, { mode: 'copy', stateLate: 
     const stop = late(pc, win, 400);
     try {
       const a = start(open(pc, 'a'));
-      await sleep(150);
+      // as soon as the first window is done, and not after a fixed time: on a busy computer (CI) its three writes can take
+      // longer than they do here. It has to be within the 400 ms the second window lags behind, or the case is another one.
+      await until(() => a.settings.settled && pc.state().scriptsPlace !== undefined && pc.state().seen?.raw !== undefined, 380);
       assert.deepStrictEqual([a.names(), a.settings.settled, pc.state().scriptsPlace, pc.state().seen.raw], [['Mine'], true, kept, raw], 'the first window copied, and noted the values and the place of the scripts');
       if (c.stateLate) {
         // what the first window kept in the state of the profile has not reached this window either
