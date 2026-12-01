@@ -439,7 +439,7 @@ if (POSIX) {
       assert.strictEqual(r.out, `LOGIN in ${fs.realpathSync(dir)} with -l\n`);
       assert.match(r.err, /The script was not run: its starting folder could not be opened\./);
       // without SHELL it is /bin/sh
-      assert.match(e.buildPayload('true', { mode: 'stay', family: 'linux' }), /\nexec "\$\{SHELL:-\/bin\/sh\}" -l <\/dev\/tty\n/);
+      assert.match(e.buildPayload('true', { mode: 'stay', family: 'linux' }), /\nexec "\$\{SHELL:-\/bin\/sh\}" -l <&3 3<&-\n/);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -447,9 +447,26 @@ if (POSIX) {
 
   test('the input of a script is the terminal again, and "close" waits for Enter there', () => {
     const p = e.buildPayload('read answer', { mode: 'close', family: 'linux' });
-    assert.match(p, /\{\nread answer\n\} <\/dev\/tty\n/);
-    assert.match(p, /\nread scm_x <\/dev\/tty\nexit "\$scm_s"\n/);
+    assert.match(p, /\{\nread answer\n\} <&3 3<&-\n/);
+    assert.match(p, /\nread scm_x <&3 3<&-\nexit "\$scm_s"\n/);
     assert.ok(!e.buildPayload('read answer', { mode: 'close', family: 'linux', tty: false }).includes('/dev/tty'));
+    // The keyboard is the terminal the shell already writes to, handed on as descriptor 3, and `/dev/tty` only when the
+    // error output went elsewhere: a program that waits for keys with kqueue (Claude Code, Codex) cannot do that on
+    // `/dev/tty` on a Mac, and ended with "EINVAL: invalid argument, kqueue".
+    const OPEN = 'if [ -t 2 ]; then exec 3<&2; else exec 3</dev/tty; fi';
+    for (const mode of ['session', 'stay', 'close']) {
+      for (const text of ['read answer', '#!/usr/bin/env python3\nprint(input())']) {
+        for (const extra of [{}, { root: true }, { runAs: 'postgres' }]) {
+          const payload = e.buildPayload(text, { mode, family: 'linux', ...extra });
+          const inner = /scm_b=(\S+)/.exec(payload);
+          const all = payload + (inner ? '\n' + Buffer.from(inner[1], 'base64').toString('utf8') : '');
+          assert.ok(all.includes(OPEN), `${mode} ${JSON.stringify(extra)}: the terminal is opened`);
+          assert.ok(!/[^3]<\/dev\/tty/.test(all.split(OPEN).join('')), `${mode} ${JSON.stringify(extra)}: nothing reads from /dev/tty itself`);
+          assert.ok(all.includes(' <&3 3<&-'), 'and it is not handed on as an open descriptor');
+        }
+      }
+    }
+    assert.ok(!e.buildPayload('read answer', { mode: 'stay', family: 'linux', tty: false }).includes('<&3'));
     assert.ok(!/sudo[^\n]* -S/.test(e.buildPayload('id', { mode: 'close', family: 'linux', root: true })), 'a password is never piped to sudo');
   });
 

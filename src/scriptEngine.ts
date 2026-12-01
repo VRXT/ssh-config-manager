@@ -912,7 +912,7 @@ export function remoteLine(payload: string, o: { session?: boolean } = {}): stri
   return line;
 }
 
-/** Shells that read a program from a pipe and understand `{ …; } </dev/tty`, `trap` and `exec`. */
+/** Shells that read a program from a pipe and understand `{ …; } <&3`, `trap` and `exec`. */
 const PIPE_SHELLS = new Set(['sh', 'bash', 'zsh', 'ksh', 'ksh93', 'mksh', 'dash', 'ash']);
 
 export interface Interpreter {
@@ -977,19 +977,30 @@ export interface PayloadOptions {
   brew?: boolean;
   /** a folder on the server to start in */
   cd?: string;
-  /** false when there is no terminal (tests): `</dev/tty` is left out and nothing waits for Enter */
+  /** false when there is no terminal (tests): the input is not taken from the terminal, and nothing waits for Enter */
   tty?: boolean;
 }
 
 /** A user name that is safe as one shell word. */
 const USER_NAME = /^[A-Za-z_][A-Za-z0-9_.-]{0,31}$/;
 
+/**
+ * Opens the terminal as descriptor 3, for a program that arrives through a pipe and so has the pipe as its input.
+ * It is the terminal the shell already writes to (its error output), not `/dev/tty` opened anew: on a Mac a program
+ * that waits for keys with kqueue (Claude Code, Codex, anything built on Bun or the like) cannot do that on
+ * `/dev/tty` and ends with "EINVAL: invalid argument, kqueue". `/dev/tty` is only the way out when the error output
+ * was sent somewhere else.
+ */
+const OPEN_TERMINAL = 'if [ -t 2 ]; then exec 3<&2; else exec 3</dev/tty; fi';
+/** Input from the terminal that `OPEN_TERMINAL` opened; the descriptor itself is not handed on to what runs. */
+const FROM_TERMINAL = ' <&3 3<&-';
+
 /** The text as one group whose input is the terminal again (the program itself arrives through a pipe). */
 function group(text: string, tty: boolean): string {
   const body = closed(text);
   // a group needs at least one command: nothing but comments would be a syntax error
   const empty = body.split('\n').every(line => !line.trim() || line.trim().startsWith('#'));
-  return `{\n${empty ? ':\n' : ''}${body}\n}${tty ? ' </dev/tty' : ''}`;
+  return `${tty ? OPEN_TERMINAL + '\n' : ''}{\n${empty ? ':\n' : ''}${body}\n}${tty ? FROM_TERMINAL : ''}`;
 }
 
 /** A sh program that writes the text to a temporary file, runs it with its interpreter and removes the file. */
@@ -1012,7 +1023,8 @@ function fileProgram(text: string, i: Interpreter, tty: boolean): string {
     body,
     mark,
     ...setup,
-    `${cmd} "$scm_f"${tty ? ' </dev/tty' : ''}`,
+    ...(tty ? [OPEN_TERMINAL] : []),
+    `${cmd} "$scm_f"${tty ? FROM_TERMINAL : ''}`,
   ].join('\n');
 }
 
@@ -1022,17 +1034,19 @@ function fileProgram(text: string, i: Interpreter, tty: boolean): string {
  * the result is shown or the login shell starts.
  */
 function ending(mode: RunMode, tty: boolean): string[] {
-  const input = tty ? ' </dev/tty' : '';
+  const input = tty ? FROM_TERMINAL : '';
   const last = mode === 'stay'
     ? [
       'if [ "$scm_s" = 130 ]; then echo; fi', // after Ctrl+C the prompt starts on a line of its own
+      // the login shell that follows reads from the terminal itself too: what is started in it later inherits that
+      ...(tty ? [OPEN_TERMINAL] : []),
       `exec "\${SHELL:-/bin/sh}" -l${input}`,
     ]
     : [
       // after Ctrl+C the cursor stands behind the "^C" the terminal wrote: that line is ended first, so the result keeps its blank line
       'if [ "$scm_s" = 130 ]; then echo; fi',
       `printf '\\nFinished (exit code %s). Press Enter to close.\\n' "$scm_s"`,
-      ...(tty ? ['read scm_x </dev/tty'] : []),
+      ...(tty ? [OPEN_TERMINAL, `read scm_x${FROM_TERMINAL}`] : []),
       'exit "$scm_s"',
     ];
   return [

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+**Fixed**
+
+- **An AI prompt, or any script that starts Claude Code or Codex, ended at once on a Mac** with
+  "EINVAL: invalid argument, kqueue", when it was run or typed packed into one line. Such a program
+  now gets the terminal itself for its keyboard. The same goes for a program started later in the
+  shell that stays open after a script
+
 ## 0.9.1
 
 0.9.0 was never published: its release stopped at a test that failed on the build machine. This is
