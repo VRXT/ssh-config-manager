@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+0.9.0 was never published: its release stopped at a test that failed on the build machine. This is
+the first version with everything listed under 0.9.0 below.
+
+**Fixed**
+
+- **Server status by web address**: the certificate of an `https` address is checked again. A
+  server whose certificate this computer does not trust (self-signed, expired, made out to another
+  name) still counts as up, since it answered, and the host's tooltip says so
+- Two tests ran a script that looked for systemd on the computer the tests run on, and on a
+  computer that has it they reached the real one. They keep to their own folder now
+
 ## 0.9.0
 
 **New**

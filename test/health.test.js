@@ -178,6 +178,22 @@ test('a folder is green when all its hosts are up, red when all are down, yellow
   assert.strictEqual(si.statusIconName('folder', undefined, 'mixed', false, 'light'), 'folder-plain-mixed-light.svg');
 });
 
+test('a web address with a certificate this computer does not trust: the server answered, so it is up, and that is said', async () => {
+  for (const code of ['DEPTH_ZERO_SELF_SIGNED_CERT', 'SELF_SIGNED_CERT_IN_CHAIN', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'CERT_HAS_EXPIRED', 'ERR_TLS_CERT_ALTNAME_INVALID', 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY']) {
+    assert.strictEqual(h.isCertificateError(code), true, code);
+  }
+  // an error before any certificate was seen is not an answer
+  for (const code of ['ECONNREFUSED', 'ETIMEDOUT', 'ENOTFOUND', 'ECONNRESET', '', undefined, 7]) {
+    assert.strictEqual(h.isCertificateError(code), false, String(code));
+  }
+  const r = await h.runCheck({ kind: 'http', url: 'https://203.0.113.9/' }, deps({ http: async () => h.ANSWERED_UNTRUSTED }));
+  assert.strictEqual(r.status, 'up');
+  assert.match(JSON.stringify(r), /its certificate is not one this computer trusts/);
+  // certificates are checked: the status check does not switch that off any more
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'healthController.ts'), 'utf8');
+  assert.ok(!/rejectUnauthorized\s*:\s*false/.test(src));
+});
+
 (async () => {
   let n = 0;
   for (const [name, fn] of tests) {
@@ -190,5 +206,6 @@ test('a folder is green when all its hosts are up, red when all are down, yellow
       process.exitCode = 1;
     }
   }
-  console.log(`\n${n} tests passed`);
+  
+console.log(`\n${n} tests passed`);
 })();

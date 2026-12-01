@@ -864,7 +864,10 @@ if (POSIX) {
     // … and where it has no `service` either, the user is told what is left to do
     const bare = f2b('', { systemctl: null, service: 'exit 127' });
     assert.deepStrictEqual([bare.status, bare.out], [0, 'Start fail2ban with the service manager of this server.\n']);
-    const f2bGone = runWith({ 'apt-get': 'log', service: 'log', rm: 'log' }, script('fail2ban', DEBIAN, 'distro-apt', 'uninstall'), { realTools: true });
+    // the place that tells whether systemd runs is put into the test's own folder here too: on a computer that does run
+    // systemd (the one the tests run on, in CI) the script would otherwise find it and call the real systemctl
+    const f2bGone = runWith({ 'apt-get': 'log', service: 'log', rm: 'log' },
+      script('fail2ban', DEBIAN, 'distro-apt', 'uninstall').split('/run/systemd/system').join('"$HOME/systemd"'), { realTools: true });
     assert.deepStrictEqual([f2bGone.status, f2bGone.err, f2bGone.log[0]], [0, '', 'service fail2ban stop'], 'removing it does not call systemctl there either');
     // a vendor repository that has nothing for this release is taken out again, so that later installs still work
     // only stand-ins on the PATH: nothing here may reach a real program

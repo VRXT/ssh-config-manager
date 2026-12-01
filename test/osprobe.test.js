@@ -1202,7 +1202,7 @@ test('every failure has a plain message that names the host, and a time to wait'
   const waits = { 'no-ssh': 10 * minute, unreachable: 10 * minute, timeout: 10 * minute, 'no-shell': 24 * 60 * minute, auth: Infinity, hostkey: Infinity, 'hostkey-changed': Infinity, 'remote-command': Infinity };
   for (const kind of kinds) {
     const text = p.probeFailureText(kind, 'store-web-1');
-    assert.ok(/^[A-Z\w].*\.$/.test(text) && !text.includes('\n'), `${kind}: whole sentences`);
+    assert.ok(/^\w.*\.$/.test(text) && !text.includes('\n'), `${kind}: whole sentences`);
     assert.ok(text.split(/(?<=\.) (?=[A-Z])/).length <= 2, `${kind}: at most two sentences`);
     assert.ok(kind === 'no-ssh' || text.includes('store-web-1'), `${kind}: names the host`);
     assert.ok(!/undefined|null|\bOS\b|stderr|nonce|sentinel/.test(text), `${kind}: plain words`);

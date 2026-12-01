@@ -132,6 +132,14 @@ function why(e: any): string {
 
 export const TIMEOUT_MS = 5000;
 
+/** What `http` gives for a server that answered with a certificate this computer does not trust: it is up, and nothing was exchanged with it. */
+export const ANSWERED_UNTRUSTED = -1;
+
+/** True for the error of a TLS connection that got as far as the server's certificate and did not accept it. */
+export function isCertificateError(code: unknown): boolean {
+  return typeof code === 'string' && /^(DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_VERIFY_LEAF_SIGNATURE|UNABLE_TO_GET_ISSUER_CERT(_LOCALLY)?|CERT_HAS_EXPIRED|CERT_NOT_YET_VALID|CERT_UNTRUSTED|CERT_REJECTED|ERR_TLS_CERT_ALTNAME_INVALID|HOSTNAME_MISMATCH)$/.test(code);
+}
+
 /** Carries out one check. Never throws: a failed check is the answer "down". */
 export async function runCheck(plan: Plan, deps: HealthDeps, timeoutMs = TIMEOUT_MS): Promise<HealthResult> {
   const start = deps.now();
@@ -162,6 +170,9 @@ export async function runCheck(plan: Plan, deps: HealthDeps, timeoutMs = TIMEOUT
     case 'http':
       try {
         const code = await deps.http(plan.url, timeoutMs);
+        if (code === ANSWERED_UNTRUSTED) {
+          return done('up', `${plan.url} answered (its certificate is not one this computer trusts)`);
+        }
         return code < 500 ? done('up', `${plan.url} answered (${code})`) : done('down', `${plan.url} answered with an error (${code})`);
       } catch (e) {
         return done('down', `${plan.url}: ${why(e)}`);

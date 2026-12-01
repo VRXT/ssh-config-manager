@@ -813,7 +813,9 @@ if (POSIX) {
       const branch = /\nbrew\)\n([\s\S]*?)\n;;/.exec(e.runtimeBody(only('brew', 'linux')))[1].split('\n');
       assert.deepStrictEqual(branch.slice(-3), ['PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin"', 'export PATH', 'echo brew']);
       assert.ok(!/\nlinux\)\n[^;]*PATH=/.test(e.runtimeBody(only('brew', 'linux'))), 'only the Homebrew text gets them');
-      const sunos = pick(all, pretend('SunOS', []));
+      // without the texts for an init system: whether systemd runs is asked of the computer the test runs on, whatever
+      // `uname` is made to say, and on one that runs it (CI) the systemd text would fit
+      const sunos = pick(only(...keys.filter(k => k !== 'systemd' && k !== 'openrc')), pretend('SunOS', []));
       assert.deepStrictEqual([sunos.out, sunos.status, sunos.err], ['', 1, 'This script is not available for this system (SunOS).\n']);
       assert.strictEqual(pick(script({ body: 'echo default', variants: { apt: 'echo apt' } }), pretend('SunOS', [])).out, 'default\n');
       // Homebrew behind sudo: refused before any of its text runs

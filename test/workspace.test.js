@@ -1,6 +1,8 @@
 // Plain-node tests for: Remote-SSH list formatting by default, backups, sync, key checks,
 // keyboard shortcuts and the manifest.  npm test
 const assert = require('assert');
+/** A text as a pattern that matches exactly it: every character a pattern reads in its own way is escaped, the backslash too. */
+const literal = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -512,8 +514,8 @@ test('scripts and the market: the manifest offers the choices the code knows, an
     const when = onHost.find(m => (m.command ?? m.submenu) === id).when;
     const key = 'config.sshManager.scripts.rowButton';
     assert.ok(when.includes(key), id);
-    const not = [...when.matchAll(new RegExp(key.replace(/\./g, '\\.') + ' != (\\w+)', 'g'))].map(m => m[1]);
-    const re = new RegExp(key.replace(/\./g, '\\.') + ' =~ /([^/]+)/').exec(when);
+    const not = [...when.matchAll(new RegExp(literal(key) + ' != (\\w+)', 'g'))].map(m => m[1]);
+    const re = new RegExp(literal(key) + ' =~ /([^/]+)/').exec(when);
     return not.every(v => v !== value) && (!re || new RegExp(re[1]).test(String(value)));
   };
   assert.deepStrictEqual(t.ROW_BUTTONS.filter(v => shows('sshManager.hostScripts', v)), ['scripts', 'both']);
@@ -533,7 +535,7 @@ test('the bolt on a host opens a menu in the Hosts panel, and a host that shows 
   const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'extension.ts'), 'utf8');
   const title = Object.fromEntries(contributes.commands.map(x => [x.command, x.title]));
   const hidden = new Set(contributes.menus.commandPalette.filter(m => m.when === 'false').map(m => m.command));
-  const registered = id => new RegExp(`(reg|regPlain|onScript|registerCommand)\\('${id.replace(/\./g, '\\.')}'`).test(src);
+  const registered = id => new RegExp(`(reg|regPlain|onScript|registerCommand)\\('${literal(id)}'`).test(src);
   const items = contributes.menus['view/item/context'];
   const onHosts = items.filter(m => m.when.startsWith('view == sshManager.hosts'));
 
@@ -679,8 +681,8 @@ test('the bolt on a host opens a menu in the Hosts panel, and a host that shows 
   assert.doesNotMatch(bolt, /same entries/);
   // the changelog: what is new is the bolt's menu and the rows
   const news = read('CHANGELOG.md');
-  // the section on top: "Unreleased" while it is worked on, the version once `npm version` has stamped it
-  const unreleased = news.slice(news.indexOf('## '), news.indexOf('## ', news.indexOf('## ') + 5));
+  // the section of the version these came in
+  const unreleased = news.slice(news.indexOf('## 0.9.0'), news.indexOf('## ', news.indexOf('## 0.9.0') + 5));
   assert.ok(unreleased.includes("Press the new bolt on a host's row and choose **Show Scripts Here**"));
   assert.ok(unreleased.includes('appear as rows under the host, and a click runs one'));
 });
@@ -749,7 +751,7 @@ test('scripts and the market: what ships, what is tested, and what the pages and
   const readme = read('README.md');
   for (const key of Object.keys(props).filter(k => /^sshManager\.(scripts|market)\./.test(k))) {
     assert.ok(readme.includes('`' + key + '`'), `README lists ${key}`);
-    const first = new RegExp('\\| `' + key.replace(/\./g, '\\.') + '` \\| `([^`]+)`').exec(readme);
+    const first = new RegExp('\\| `' + literal(key) + '` \\| `([^`]+)`').exec(readme);
     assert.strictEqual(first && first[1], JSON.stringify(props[key].default).replace(/"/g, ''), `README default of ${key}`);
   }
   // a command the README or the changelog names in bold is one the Command Palette has, under that very title
@@ -909,8 +911,9 @@ test('scripts: asking before typing is a switch of its own, named the same in th
   assert.ok(readme.includes('also a terminal whose session has ended. If a program that reads every key is open in that terminal'));
   assert.ok(readme.includes('| `sshManager.scripts.askBeforeTyping` | `true` | Ask before a script is typed into a terminal that was not opened to a host from here or whose session has ended, or typed packed into one line.'));
   assert.ok(readme.includes('`scripts.click`, `scripts.askBeforeTyping`, `scripts.confirm`, `scripts.detectSystem`, `market.updates` and `market.catalogs` only count in your user settings'));
-  const unreleased = read('CHANGELOG.md').split(/^## /m)[1];
-  assert.match(unreleased, /^(Unreleased|0\.9\.0)/, 'the section these changes came in: Unreleased until npm version stamped it');
+  // the section of the version these changes came in
+  const unreleased = read('CHANGELOG.md').split(/^## /m).find(x => /^0\.9\.0\b/.test(x)) ?? '';
+  assert.match(unreleased, /^0\.9\.0/);
   assert.ok(unreleased.includes("**Don't Ask Again**") && unreleased.includes('`sshManager.scripts.askBeforeTyping`'));
 });
 
@@ -935,7 +938,7 @@ test('the pages are named SCM …, in their tabs and wherever a text names one; 
     assert.ok(!old.test(read(f)), f);
   }
   // … apart from the one sentence of the changelog that says what the tabs were named before
-  const unreleased = read('CHANGELOG.md').split(/^## /m)[1].replace(/\s+/g, ' ');
+  const unreleased = (read('CHANGELOG.md').split(/^## /m).find(x => /^0\.9\.0\b/.test(x)) ?? '').replace(/\s+/g, ' ');
   const before = 'Before, the tabs were named SSH Home, SSH Manager Setup, SSH Manager Settings and "SSH: name".';
   assert.ok(unreleased.includes(before) && !old.test(unreleased.replace(before, '')));
   assert.ok(unreleased.includes('The pages are now named **SCM …**: SCM Home, SCM Scripts, SCM Market, SCM Setup and SCM Settings'));

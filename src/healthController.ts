@@ -6,17 +6,19 @@ import { realDeps } from './doctorPanel';
 import { HEALTH_METHODS, HealthDeps, HealthMethod, HealthResult, HealthTarget, intervalSeconds, planCheck, pool, runCheck } from './health';
 import { Host, connectName, option } from './sshConfig';
 import { Store } from './store';
+import { ANSWERED_UNTRUSTED, isCertificateError } from './health';
 
 function httpStatus(url: string, timeoutMs: number): Promise<number> {
   return new Promise<number>((resolve, reject) => {
     const lib = url.toLowerCase().startsWith('https:') ? https : http;
-    // "is something answering" only: a self-signed certificate still means the server is up
-    const req = lib.get(url, { timeout: timeoutMs, rejectUnauthorized: false, headers: { 'User-Agent': 'ssh-config-manager-status' } }, res => {
+    const req = lib.get(url, { timeout: timeoutMs, headers: { 'User-Agent': 'ssh-config-manager-status' } }, res => {
       resolve(res.statusCode ?? 0);
       res.destroy();
     });
     req.on('timeout', () => req.destroy(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' })));
-    req.on('error', reject);
+    // "Is something answering" is all that is asked. A server whose certificate this computer does not trust (self-signed,
+    // expired, for another name) did answer: that is said as such, and nothing is read from it or sent to it.
+    req.on('error', (e: NodeJS.ErrnoException) => (isCertificateError(e.code) ? resolve(ANSWERED_UNTRUSTED) : reject(e)));
   });
 }
 

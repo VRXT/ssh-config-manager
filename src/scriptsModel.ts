@@ -68,7 +68,7 @@ function idOf(raw: unknown): string {
   if (typeof raw !== 'string' || !ID.test(raw)) {
     return newScriptId();
   }
-  return isObjectName(raw) ? 's_' + crypto.createHash('sha1').update(raw).digest('hex').slice(0, 16) : raw;
+  return isObjectName(raw) ? 's_' + crypto.createHash('sha256').update(raw).digest('hex').slice(0, 16) : raw;
 }
 
 // ---------------------------------------------------------------- cleaning what comes from outside

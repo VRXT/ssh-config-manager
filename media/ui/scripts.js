@@ -1018,7 +1018,7 @@ window.addEventListener('message', ({ data }) => {
   } else if (data.type === 'saved' || data.type === 'discarded' || data.type === 'preview') {
     const done = waiting.get(data.token);
     waiting.delete(data.token);
-    if (done) done(data);
+    if (typeof done === 'function') done(data);
   } else if (data.type === 'deleted') {
     if (!data.ok) return;
     // the row below takes its place, in the editor and under the keyboard (the state without it may have come first: see receive)

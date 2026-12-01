@@ -2893,7 +2893,7 @@ export class ScriptsController implements vscode.Disposable {
   }
 
   private seenKey(p: Plan): string {
-    return `${p.alias}\n${p.script.id}\n${crypto.createHash('sha1').update(p.text).digest('hex')}`;
+    return `${p.alias}\n${p.script.id}\n${crypto.createHash('sha256').update(p.text).digest('hex')}`;
   }
 
   private mustConfirm(p: Plan): boolean {
