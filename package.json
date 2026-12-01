@@ -418,6 +418,22 @@
           "scope": "application",
           "markdownDescription": "Download updates of the Market catalog from the extension's own GitHub repository: one small file, fetched when you open the Market or a host's Install an App… list, at most once a day. When off, the Market shows the catalog that came with the extension."
         },
+        "sshManager.market.assistant": {
+          "type": "string",
+          "enum": [
+            "text",
+            "claude",
+            "codex"
+          ],
+          "enumDescriptions": [
+            "The prompt as plain text, for an assistant that is already open in the terminal",
+            "claude '…': starts Claude Code with the prompt",
+            "codex '…': starts Codex with the prompt"
+          ],
+          "default": "text",
+          "scope": "application",
+          "markdownDescription": "What a prompt of the Market's **AI Prompts** is typed into a terminal as. `text`: the prompt itself, as plain text. `claude` or `codex`: that assistant's command with the prompt. Run on… starts the assistant named here; with `text` it starts Claude Code, or Codex when Claude Code is not there."
+        },
         "sshManager.market.catalogs": {
           "type": "array",
           "items": {

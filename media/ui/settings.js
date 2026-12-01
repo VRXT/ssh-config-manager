@@ -86,7 +86,7 @@ function scriptsBlock(S) {
   const M = C.market;
   const set = (key, value) => send('scripts', { key, value });
   const CLICK = {
-    paste: 'Types it into the terminal without pressing Enter, so you can read it first. A script that cannot be typed as one plain line (several lines, it needs root, or it holds characters the server’s shell would read differently) is packed into one line you cannot read'
+    paste: 'Types it into the terminal without pressing Enter, so you can read it first. A few plain commands, one a line, are typed as one line with “;” between them. A script that cannot be typed as plain text (a block over several lines, it needs root, or it holds characters the server’s shell would read differently) is packed into one line of base64'
       + (!C.askBeforeTyping ? '; its text is not shown first, because asking before typing is off.'
         : ': its text is shown to you first' + (C.confirm === 'never' ? ', unless it is a script of your own: you chose never to be asked about those.' : '.')),
     run: 'Runs it on the host of the active terminal, or on a host you pick.',
@@ -145,6 +145,12 @@ function scriptsBlock(S) {
     el('p', { class: 'muted small gap-t' }, 'Knowing the system (Ubuntu, Alpine, macOS, …) is what lets a script or an app use the right commands for it. Looking it up is one login in the background that only reads. It never asks for a password: a host that needs one is left alone, and you can choose its system yourself. Nothing is looked up when the editor starts, and how host keys are trusted is never changed. The answer is kept with the host in your config file.'),
     el('div', { class: 'where' }, 'Market'),
     card(
+      item('AI prompts are typed as', {
+        text: 'The prompt as plain text, for an assistant that is already open in that terminal. Nothing is started.',
+        claude: 'claude \'…\': one line that starts Claude Code with the prompt.',
+        codex: 'codex \'…\': one line that starts Codex with the prompt.',
+      }[M.assistant] + ' Either way it is plain text you can read, and Enter is yours to press. Run on… starts the assistant named here; with plain text it starts Claude Code, or Codex when Claude Code is not there.',
+      seg([{ v: 'text', l: 'Plain text' }, { v: 'claude', l: 'Claude Code' }, { v: 'codex', l: 'Codex' }], M.assistant, v => send('market', { key: 'assistant', value: v }))),
       catalogUpdatesItem(S),
       item('The catalog you have', version + ' ' + checked,
         el('button', { class: 'btn ghost', disabled: !M.updates, onclick: () => send('command', { id: 'sshManager.updateCatalog' }) }, 'Check Now'))),

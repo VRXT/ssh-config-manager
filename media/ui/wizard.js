@@ -43,6 +43,7 @@ function scriptsStep(S) {
     card(
       rowButtonItem(S),
       item('Write your first script', 'On the Scripts page: its text, a folder for it, and whether it needs root.', btn('New Script…', () => send('command', { id: 'sshManager.newScript' })))),
+    S.packedNote && el('div', { class: 'note bad' }, el('b', {}, S.packedNote.title), S.packedNote.text),
     el('p', { class: 'muted small' }, 'More choices for scripts (what a click on one does, when you are asked first) are in Settings → Scripts & Market.'),
   ];
 }

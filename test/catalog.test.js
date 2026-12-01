@@ -210,6 +210,40 @@ test('prompts for an AI assistant: at least 50, every one ends with the rules, a
     bad.commands[0].prompt = words;
     assert.ok(c.validateCatalog(bad).errors.length > 0, JSON.stringify(words.slice(0, 20)));
   }
+  // typed into a terminal: plain text that can be read, never packed. The words alone by default, or the command of the assistant the settings name
+  const tricky = "Say it's fine; look at $HOME and *.log?";
+  assert.deepStrictEqual([undefined, 'text', 'claude', 'codex', 'gpt', 7, 'constructor'].map(c.promptAssistant), ['text', 'text', 'claude', 'codex', 'text', 'text', 'text']);
+  assert.strictEqual(c.promptText('Look.\n\nThen report.'), `Look. Then report. ${c.PROMPT_RULES}`, 'one line: nothing in it presses Enter');
+  assert.strictEqual(c.promptLine(tricky, 'text'), `${tricky} ${c.PROMPT_RULES}`);
+  assert.strictEqual(c.promptLine(tricky, 'claude'), `claude 'Say it'\\''s fine; look at $HOME and *.log? ${c.PROMPT_RULES}'`);
+  assert.ok(c.promptLine(tricky, 'codex').startsWith("codex 'Say it'\\''s fine;"));
+  for (const x of prompts) {
+    for (const how of types.PROMPT_ASSISTANTS) {
+      const typed = c.promptLine(x.prompt, how);
+      assert.ok(!/[\n\r\t]/.test(typed) && typed.endsWith(how === 'text' ? c.PROMPT_RULES : `${c.PROMPT_RULES}'`), `${x.id} as ${how}: one line that ends with the rules`);
+      assert.ok(!engine.isPackedLine(typed), `${x.id} as ${how}: readable`);
+      assert.ok(Buffer.byteLength(typed, 'utf8') <= 1000, `${x.id} as ${how}: short enough for any terminal (${Buffer.byteLength(typed, 'utf8')} bytes)`);
+    }
+  }
+  if (process.platform !== 'win32') {
+    // the quoted form is one argument in every shell it may be typed into
+    for (const sh of ['sh', 'bash', 'zsh'].filter(x => cp.spawnSync('sh', ['-c', `command -v ${x}`]).status === 0)) {
+      const r = cp.spawnSync(sh, ['-c', c.promptLine(tricky, 'claude').replace(/^claude/, 'printf "%s"')], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: '/nonexistent' } });
+      assert.strictEqual(r.stdout, c.promptText(tricky), sh);
+    }
+  }
+  // Run on… with an assistant named: that one, and a plain word when it is not there
+  const named = c.promptCommand(tricky, 'codex');
+  assert.ok(named.includes(c.promptLine(tricky, 'codex')) && !named.includes('claude "') && /Codex is not installed on this server/.test(named));
+  assert.strictEqual(c.promptCommand(tricky), c.promptCommand(tricky, 'text'), 'no assistant named: Claude Code, else Codex');
+  assert.strictEqual(c.commandScript(prompts[0], 'builtin').body, prompts[0].cmd);
+  assert.strictEqual(c.commandScript(prompts[0], 'builtin', 'claude').body, c.promptCommand(prompts[0].prompt, 'claude'));
+  assert.strictEqual(c.commandScript(prompts[0], 'builtin').prompt, prompts[0].prompt);
+  assert.strictEqual(c.commandScript(catalog.commands.find(x => x.prompt === undefined), 'builtin', 'claude').prompt, undefined, 'a command is no prompt');
+  const props = require('../package.json').contributes.configuration.properties;
+  assert.deepStrictEqual(props['sshManager.market.assistant'].enum, [...types.PROMPT_ASSISTANTS]);
+  assert.strictEqual(props['sshManager.market.assistant'].default, 'text');
+
   // as a script: it stays open (the assistant is talked to), and is asked about like anything that may change things
   const s = c.commandScript(prompts[0], 'builtin');
   assert.deepStrictEqual([s.run, s.interactive, s.root, s.danger], ['stay', true, false, 'changes']);

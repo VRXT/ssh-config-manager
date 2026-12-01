@@ -18,15 +18,15 @@ import * as vscode from 'vscode';
 import { ago } from './backups';
 import {
   APP_LOGOS, COMMAND_ICON_SHAPES, MergedCatalog, PROMPT_RULES, TaggedApp, TaggedCommand, appIcon, appLogoKey, commandIcon, commandScript, findApp, findCommand, flagLabel, flagWarnings,
-  logoPath, logoPictureOk, recipeScript, recipeWarnings, recipesFor, runtimeInstallScript, whyNoRecipe,
+  logoPath, logoPictureOk, promptAssistant, promptLine, recipeScript, recipeWarnings, recipesFor, runtimeInstallScript, whyNoRecipe,
 } from './catalog';
 import { CatalogService } from './catalogService';
 import { ICON_SHAPES } from './iconShapes';
 import { MANUAL_SYSTEMS, decodeOs, osLabel } from './osProbe';
-import { BUILTIN_PLACEHOLDERS, RUNTIME_KEY, VARIANT_KEYS, VARIANT_LABELS, appliesTo, effectiveRunMode, findPlaceholders, resolveBody } from './scriptEngine';
+import { BUILTIN_PLACEHOLDERS, RUNTIME_KEY, VARIANT_KEYS, VARIANT_LABELS, appliesTo, effectiveRunMode, findPlaceholders, resolveBody, PACKED_NOTE, PACKED_TITLE, isPackedLine, sessionLine } from './scriptEngine';
 import { ScriptsController } from './scriptsController';
 import { FOLDER_DEPTH, FOLDER_MAX, cleanScript, newScriptId, scriptBytes, scriptRefusal } from './scriptsModel';
-import { INIT_KEYS, OS_FAMILIES, OsInfo, Script } from './scriptTypes';
+import { INIT_KEYS, OS_FAMILIES, OsInfo, Script , PromptAssistant } from './scriptTypes';
 import { Host, connectName } from './sshConfig';
 import { Store, collapseHome } from './store';
 import { Art, artUris, page, webviewOptions } from './ui';
@@ -739,6 +739,8 @@ export class ScriptPanels implements vscode.Disposable {
         })),
       },
       mac: process.platform === 'darwin',
+      // why a command can appear in the terminal as a line of letters: one wording for every page that shows commands
+      packedNote: { title: PACKED_TITLE, text: PACKED_NOTE },
       ...(once ? { icons: iconData(true), logos: this.logosFor(once.webview, once.logos), art: pageArt(once.webview, this.context.extensionUri, 'market-page') } : {}),
     };
   }
@@ -805,9 +807,14 @@ export class ScriptPanels implements vscode.Disposable {
     return { ...base, ways, why: ways.length ? '' : whyNoRecipe(app, os), on: [], notes: '', check: false };
   }
 
+  /** Setting `market.assistant`: what a prompt is typed as, and which assistant a Run starts. */
+  private assistant(): PromptAssistant {
+    return promptAssistant(vscode.workspace.getConfiguration('sshManager').get<unknown>('market.assistant'));
+  }
+
   /** The texts of a ready-made command for a system: the one that fits, or all of them while the system is not known. */
   private commandTexts(cmd: TaggedCommand, os: OsInfo | undefined): CommandText[] {
-    const script = commandScript(cmd, cmd.source);
+    const script = commandScript(cmd, cmd.source, this.assistant());
     if (os) {
       const found = appliesTo(script, os) ? resolveBody(script, os) : undefined;
       return found ? [{ key: found.key, label: found.key === 'default' ? '' : (VARIANT_LABELS[found.key] ?? found.key), text: found.text }] : [];
@@ -817,7 +824,7 @@ export class ScriptPanels implements vscode.Disposable {
 
   private commandDetail(merged: MergedCatalog, cmd: TaggedCommand): Record<string, unknown> {
     const { os } = this.resolve(this.aim);
-    const script = commandScript(cmd, cmd.source);
+    const script = commandScript(cmd, cmd.source, this.assistant());
     const texts = this.commandTexts(cmd, os);
     const chips = [DANGER_WORDS[cmd.danger] ?? cmd.danger];
     if (cmd.needsRoot) {
@@ -846,9 +853,20 @@ export class ScriptPanels implements vscode.Disposable {
       texts,
       why: texts.length ? '' : os ? `This command is not available for ${osLabel(os)}.` : 'This command has no text.',
       asks: findPlaceholders(script, texts.map(t => t.text).join('\n')).map(p => ({ label: p.label?.trim() || p.name, default: p.default ?? '' })),
+      // true when one of its texts goes into a terminal packed (several lines, root, characters shells read differently)
+      packed: texts.some(t => {
+        try {
+          return isPackedLine(sessionLine(t.text, { family: os?.family ?? 'unknown', shell: os?.shell, root: cmd.needsRoot, runAs: cmd.runAs }));
+        } catch {
+          return true;
+        }
+      }),
       // for a prompt: its words, and the rules the extension adds to every one
       prompt: cmd.prompt ?? '',
       rules: cmd.prompt !== undefined ? PROMPT_RULES : '',
+      // what a click in the Scripts list puts into a terminal for it: plain text, by the setting `market.assistant`
+      assistant: this.assistant(),
+      typed: cmd.prompt !== undefined ? promptLine(cmd.prompt, this.assistant()) : '',
     };
   }
 

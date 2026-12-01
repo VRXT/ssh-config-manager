@@ -6,7 +6,7 @@
  * Free of the vscode API and of the file system so it can be tested in plain node.
  */
 import {
-  APP_PRIVILEGES, AppPrivilege, AppVariant, Catalog, CatalogApp, CatalogCommand, CatalogGroup, CatalogSource,
+  APP_PRIVILEGES, AppPrivilege, AppVariant, Catalog, CatalogApp, CatalogCommand, CatalogGroup, CatalogSource, PROMPT_ASSISTANTS, PromptAssistant,
   DANGERS, Danger, INIT_KEYS, OS_FAMILIES, OsFamily, OsInfo, PACKAGE_MANAGERS, Placeholder, Recipe, Script,
 } from './scriptTypes';
 import { ICON_SHAPES } from './iconShapes';
@@ -660,7 +660,20 @@ const ASSISTANT_PATH = 'PATH="$PATH:$HOME/.local/bin:$HOME/.codex/bin:$HOME/.npm
  * reading, and hands it the prompt with `PROMPT_RULES` after it. It says so and ends with status 1
  * when neither is installed. The prompt stands in single quotes: nothing in it is read by the shell.
  */
-export function promptCommand(prompt: string): string {
+export function promptCommand(prompt: string, assistant: PromptAssistant = 'text'): string {
+  if (assistant !== 'text') {
+    // one assistant was chosen in the settings: that one, and a plain word when it is not there
+    const name = ASSISTANT_NAMES[assistant];
+    return [
+      ASSISTANT_PATH,
+      `if command -v ${assistant} >/dev/null 2>&1; then`,
+      promptLine(prompt, assistant),
+      'else',
+      `echo '${name} is not installed on this server. Install it from the Market first.' >&2`,
+      'exit 1',
+      'fi',
+    ].join('\n');
+  }
   const words = `${prompt.trim()}\n\n${PROMPT_RULES}`.replace(/'/g, `'\\''`);
   return [
     ASSISTANT_PATH,
@@ -674,6 +687,29 @@ export function promptCommand(prompt: string): string {
     'exit 1',
     'fi',
   ].join('\n');
+}
+
+/** The assistants a prompt can be started with, by the name of their command. */
+export const ASSISTANT_NAMES: Readonly<Record<Exclude<PromptAssistant, 'text'>, string>> = { claude: 'Claude Code', codex: 'Codex' };
+
+/** The setting `market.assistant` as one of its values: the words alone unless it names an assistant. */
+export function promptAssistant(value: unknown): PromptAssistant {
+  return (PROMPT_ASSISTANTS as readonly string[]).includes(String(value)) ? (value as PromptAssistant) : 'text';
+}
+
+/** A prompt with the rules after it, as one line of plain text: what an assistant is given, and what can be typed without a line break. */
+export function promptText(prompt: string): string {
+  return `${prompt} ${PROMPT_RULES}`.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * What a prompt is typed into a terminal as: readable, one line. `text`: the words alone, for an assistant that is
+ * already open in that terminal. `claude` / `codex`: that assistant's command with the words in single quotes, which
+ * sh, bash, zsh and fish all read as they stand.
+ */
+export function promptLine(prompt: string, assistant: PromptAssistant): string {
+  const words = promptText(prompt);
+  return assistant === 'text' ? words : `${assistant} '${words.replace(/'/g, `'\\''`)}'`;
 }
 
 /** A prompt for an AI assistant: a command whose text the extension makes from the prompt's words. */
@@ -1473,13 +1509,15 @@ export function checkScript(app: CatalogApp, sourceId: string): Script | undefin
  * A ready-made command as a script: its text per system lands in `body` / `variants`, so the
  * engine picks the right one exactly as it does for the user's own scripts.
  */
-export function commandScript(cmd: CatalogCommand, sourceId: string): Script {
+export function commandScript(cmd: CatalogCommand, sourceId: string, assistant: PromptAssistant = 'text'): Script {
   return {
     id: `${sourceId}:cmd:${cmd.id}`,
     name: cmd.title,
     description: cmd.note ? `${cmd.description} ${cmd.note}` : cmd.description,
     tags: [cmd.pack],
-    body: cmd.cmd ?? '',
+    // a prompt runs with the assistant the settings name; with none named, Claude Code or else Codex
+    body: cmd.prompt !== undefined && assistant !== 'text' ? promptCommand(cmd.prompt, assistant) : (cmd.cmd ?? ''),
+    ...(cmd.prompt !== undefined ? { prompt: cmd.prompt } : {}),
     ...(cmd.variants && Object.keys(cmd.variants).length ? { variants: { ...cmd.variants } } : {}),
     ...(cmd.placeholders?.length ? { placeholders: cmd.placeholders.map(x => ({ ...x })) } : {}),
     ...(cmd.interactive ? { run: 'stay' as const, interactive: true } : {}),

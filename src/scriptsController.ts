@@ -20,7 +20,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import {
   MergedCatalog, TaggedApp, TaggedCommand, appSupports, checkScript, commandScript, commandSupports, findApp, findCommand, flagLabel, flagWarnings,
-  parseCatalogScriptId, recipeScript, recipeWarnings, recipesFor, runtimeInstallScript, whyNoRecipe,
+  parseCatalogScriptId, recipeScript, recipeWarnings, recipesFor, runtimeInstallScript, whyNoRecipe, promptAssistant, promptLine,
 } from './catalog';
 import { CatalogService } from './catalogService';
 import { parseEffective } from './doctor';
@@ -35,7 +35,7 @@ import type { HostScripts } from './hostRows';
 import { folderProblem } from './remote';
 import {
   RUNTIME_KEY, SECRET_MASK, VARIANT_LABELS, appliesTo, checkValue, effectiveRunMode, fillPlaceholders, findPlaceholders, isSecretName, isUncheckedCopy,
-  lineProblem, localCommandLine, localLauncherFile, localShLine, markPrompt, needsConfirm, pickedByFamily, previewLines, resolveBody, runLine, sessionLine, sessionLineMax, shellAtPrompt,
+  PACKED_NOTE, isPackedLine, lineProblem, localCommandLine, localLauncherFile, localShLine, markPrompt, needsConfirm, pickedByFamily, previewLines, resolveBody, runLine, sessionLine, sessionLineMax, shellAtPrompt,
   sshArgs, terminalProgram,
 } from './scriptEngine';
 import {
@@ -45,7 +45,7 @@ import {
 } from './scriptsModel';
 import {
   OS_DETECT_MODES, OsDetectMode, OsInfo, Placeholder, ROW_BUTTONS, Recipe, RowButtons, RunMode, SCRIPT_CLICKS, SCRIPT_CONFIRMS,
-  SCRIPT_RUN_SETTINGS, Script, ScriptClick, ScriptConfirm, ScriptLocation, ScriptRunSetting, ScriptsFile,
+  SCRIPT_RUN_SETTINGS, Script, ScriptClick, ScriptConfirm, ScriptLocation, ScriptRunSetting, ScriptsFile, PromptAssistant,
 } from './scriptTypes';
 import { AUTO_PLACE_KEY, LOCATION_KEY, PlaceFacts, locationFor } from './scriptsPlace';
 import { FAV_PREFIX, Host, connectName, option, parse, setHostAttrs } from './sshConfig';
@@ -120,6 +120,9 @@ const MARKET = 'Show in the Market';
 const SET_SYSTEM = 'Set System…';
 const DETECT_SYSTEM = 'Detect System';
 const CONNECT = 'Connect in Terminal';
+/** set by "Don't Show Again" on the note that explains a packed line */
+const PACKED_NOTE_OFF_KEY = 'scripts.packedNote.off';
+
 /** on every question that stands before typing: types the script and switches the setting `scripts.askBeforeTyping` off */
 const DONT_ASK = "Don't Ask Again";
 
@@ -434,6 +437,8 @@ export class ScriptsController implements vscode.Disposable {
   // running
   /** what was shown (or run without asking) on a host in this session */
   private readonly seen = new Set<string>();
+  /** the note about a packed line was shown in this session of the editor */
+  private packedTold = false;
   /** what a dialog really put in front of the user on a host in this session: a line that cannot be read in the terminal is typed without asking only then */
   private readonly shown = new Set<string>();
   private readonly previews = new Map<string, string>();
@@ -2631,7 +2636,7 @@ export class ScriptsController implements vscode.Disposable {
       if (parsed.kind === 'command') {
         const cmd = findCommand(merged, parsed.commandId);
         if (cmd && same(cmd)) {
-          return { kind: 'command', cmd, script: commandScript(cmd, cmd.source) };
+          return { kind: 'command', cmd, script: commandScript(cmd, cmd.source, this.assistant()) };
         }
       } else {
         const app = findApp(merged, parsed.appId);
@@ -2938,9 +2943,14 @@ export class ScriptsController implements vscode.Disposable {
   }
 
   /** What the dialog says under the question: where, as whom, how it ends, the text itself, and the warnings. */
-  private detail(group: Plan[]): string {
+  private detail(group: Plan[], typing = false): string {
     const p = group[0];
     const lines = this.facts(group);
+    if (typing) {
+      // the dialog comes before typing only for a text that goes into the terminal packed: said here, so the line of
+      // letters that appears there is no surprise
+      lines.push('In the terminal: one line of base64 (letters and digits). It is the text below, packed so that every shell reads it the same.');
+    }
     if (p.check) {
       // "Check if Installed" only reads. The dialog shows the command a person knows (`git --version`), not the program around
       // it that turns its result into "Installed" or "Not installed"; Show Full Script has that one.
@@ -3023,7 +3033,7 @@ export class ScriptsController implements vscode.Disposable {
     const typing = verb !== 'Run';
     // Show Full Script is offered only when there is more to read than the dialog holds
     const pick = await vscode.window.showWarningMessage(
-      question, { modal: true, detail: this.detail(group) }, go, ...(typing ? [DONT_ASK] : []), ...(this.showsAll(p) ? [] : [full]));
+      question, { modal: true, detail: this.detail(group, typing) }, go, ...(typing ? [DONT_ASK] : []), ...(this.showsAll(p) ? [] : [full]));
     if (pick !== full) {
       return pick === go ? 'yes' : typing && pick === DONT_ASK ? 'never' : 'no';
     }
@@ -3377,7 +3387,11 @@ export class ScriptsController implements vscode.Disposable {
     const shell = ofWindow ? (terminalShell(terminal.creationOptions, (terminal as { state?: unknown }).state) ?? '') : p.os?.shell;
     let line: string;
     try {
-      line = sessionLine(p.text, { family: p.os?.family ?? 'unknown', root: p.script.root, runAs: p.script.runAs, brew: p.key === 'brew', shell });
+      // A prompt for an AI assistant is words, not a script: it goes in as plain text that can be read, the words alone
+      // or behind the command of the assistant the settings name. Nothing of it is packed.
+      line = p.script.prompt !== undefined
+        ? promptLine(p.script.prompt, this.assistant())
+        : sessionLine(p.text, { family: p.os?.family ?? 'unknown', root: p.script.root, runAs: p.script.runAs, brew: p.key === 'brew', shell });
     } catch (e: any) {
       void vscode.window.showWarningMessage(String(e?.message ?? e));
       return;
@@ -3397,7 +3411,8 @@ export class ScriptsController implements vscode.Disposable {
     // for the user's own scripts, as it does for a run.
     // With `scripts.askBeforeTyping` off that dialog is left out too: the user chose to have the text typed and to look at
     // it, or not, before pressing Enter.
-    const readable = line === p.text.trim();
+    // a few plain commands joined into one line read as they are too
+    const readable = !isPackedLine(line);
     // typed without the dialog it would have had
     let unshown = false;
     // Don't Ask Again, from the question about the terminal or from the one about the text
@@ -3437,9 +3452,42 @@ export class ScriptsController implements vscode.Disposable {
         this.seen.add(this.seenKey(p));
       }
       // what stands in the terminal now tells nothing by itself
-      vscode.window.setStatusBarMessage(`“${p.script.name}” was typed packed into one line. Press Enter in the terminal to run it.`, 6000);
+      vscode.window.setStatusBarMessage(`“${p.script.name}” was typed as one line of base64. Press Enter in the terminal to run it.`, 6000);
+      this.notePacked(p);
     }
     await this.noteRecent(p, target);
+  }
+
+  /**
+   * After a text went into the terminal packed: says what the line of letters is, once per session of the editor, with
+   * the text itself one click away. A line nobody can read is a fair thing to distrust, so it is not left unexplained.
+   * "Don't Show Again" is kept for this computer.
+   */
+  /** Setting `market.assistant`: what a prompt of the Market is put into a terminal as, and which assistant a Run starts. */
+  assistant(): PromptAssistant {
+    return promptAssistant(this.cfg.get<unknown>('market.assistant'));
+  }
+
+  private notePacked(p: Plan): void {
+    if (this.packedTold || this.context.globalState.get<boolean>(PACKED_NOTE_OFF_KEY) === true) {
+      return;
+    }
+    this.packedTold = true;
+    const show = 'Show Its Text';
+    const never = "Don't Show Again";
+    this.tell(
+      vscode.window.showInformationMessage(
+        `What was typed is “${p.script.name}” as one line of base64: the same text in letters and digits, which every shell hands on unchanged. `
+          + 'Nothing is added or hidden, and nothing runs until you press Enter.', show, never),
+      async pick => {
+        if (pick === show) {
+          const doc = await vscode.workspace.openTextDocument({ content: `# ${p.script.name}\n# ${PACKED_NOTE}\n\n${p.shown.endsWith('\n') ? p.shown : p.shown + '\n'}`, language: p.os?.family === 'windows' ? 'powershell' : 'shellscript' });
+          await vscode.window.showTextDocument(doc, { preview: false });
+        } else if (pick === never) {
+          await this.context.globalState.update(PACKED_NOTE_OFF_KEY, true);
+        }
+      },
+    );
   }
 
   // ================================================================ (5) the host's list
@@ -3940,7 +3988,7 @@ export class ScriptsController implements vscode.Disposable {
       let entry: { source: string; official: boolean } | undefined;
       if ('commandId' in ref) {
         const cmd = findCommand(merged, ref.commandId);
-        made = cmd && commandScript(cmd, cmd.source);
+        made = cmd && commandScript(cmd, cmd.source, this.assistant());
         entry = cmd;
       } else {
         const app = findApp(merged, ref.appId);
@@ -4029,7 +4077,7 @@ export class ScriptsController implements vscode.Disposable {
         const parsed = typeof id === 'string' ? parseCatalogScriptId(id) : undefined;
         const cmd = parsed?.kind === 'command' ? findCommand(merged, parsed.commandId) : undefined;
         if (cmd && !pool.some(s => s.id === id)) {
-          pool.push({ ...commandScript(cmd, cmd.source), id: id as string });
+          pool.push({ ...commandScript(cmd, cmd.source, this.assistant()), id: id as string });
         }
       }
     }

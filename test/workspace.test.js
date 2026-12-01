@@ -401,7 +401,8 @@ test('scripts and the market: a folder that is opened, or a remote machine, cann
   // folder that is opened wins, and with "machine" the settings of a remote machine the window is connected to do.
   // (the place of the Scripts list too: a view has one place for the whole profile, whichever folder is open)
   // (and whether a script is typed into a terminal without a question: a folder must not be able to switch that question off)
-  const own = ['scripts.confirm', 'scripts.click', 'scripts.askBeforeTyping', 'scripts.detectSystem', 'scripts.location', 'market.updates', 'market.catalogs'];
+  // (and which assistant a prompt starts: a folder must not be able to name the program that is typed or run)
+  const own = ['scripts.confirm', 'scripts.click', 'scripts.askBeforeTyping', 'scripts.detectSystem', 'scripts.location', 'market.updates', 'market.catalogs', 'market.assistant'];
   for (const key of own) {
     assert.strictEqual(props['sshManager.' + key].scope, 'application', key);
   }
@@ -847,7 +848,8 @@ test('scripts: what the settings, the settings page and the README say about bei
   }
   const packed = line => /^sh -c 'echo [A-Za-z0-9+/=]+ \| /.test(line);
   assert.strictEqual(e.sessionLine('df -h', { family: 'linux', shell: 'bash' }), 'df -h');
-  assert.ok(packed(e.sessionLine('df -h\nuptime', { family: 'linux', shell: 'bash' })), 'several lines');
+  assert.strictEqual(e.sessionLine('df -h\nuptime', { family: 'linux', shell: 'bash' }), 'df -h; uptime', 'a few plain commands: one line that reads the same');
+  assert.ok(packed(e.sessionLine('df -h\nif true; then uptime; fi', { family: 'linux', shell: 'bash' })), 'a block over several lines');
   assert.ok(packed(e.sessionLine('systemctl restart nginx', { family: 'linux', shell: 'bash', root: true })), 'needs root');
   assert.ok(packed(e.sessionLine('ls *.log', { family: 'linux', shell: 'zsh' })), 'characters the server\'s shell would read differently');
 

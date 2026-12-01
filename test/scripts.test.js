@@ -145,7 +145,9 @@ test('typing into an open session: one simple line as it is, everything else as 
   const unix = { family: 'linux' };
   assert.strictEqual(e.sessionLine('  df -h\n', unix), 'df -h');
   assert.strictEqual(e.sessionLine('if ! test -f /etc/x; then echo no; fi', unix), 'if ! test -f /etc/x; then echo no; fi');
-  assert.match(e.sessionLine('cd /tmp\nls', unix), /^sh -c 'echo /);
+  // a few plain commands, one a line: one line that reads the same, with "; " between them
+  assert.strictEqual(e.sessionLine('cd /tmp\nls', unix), 'cd /tmp; ls');
+  assert.match(e.sessionLine('cd /tmp\nif [ -d x ]; then ls x; fi', unix), /^sh -c 'echo /, 'a block is not a list of plain commands');
   assert.match(e.sessionLine('apt update', { ...unix, root: true }), /^sh -c 'echo /, 'root needs the wrapping');
   assert.match(e.sessionLine('psql -l', { ...unix, runAs: 'postgres' }), /^sh -c 'echo /);
   assert.strictEqual(e.sessionLine('brew upgrade', { family: 'macos', root: true, brew: true }), 'brew upgrade', 'Homebrew never runs as root');
@@ -685,6 +687,49 @@ test('the keys are tried from the package manager down to "default"', () => {
   assert.deepStrictEqual(e.variantKeys(FREEBSD), ['pkg', 'freebsd', 'default']);
   assert.deepStrictEqual(e.variantKeys(WINDOWS), ['winget', 'windows', 'default']);
   assert.deepStrictEqual(e.variantKeys(sys('unknown', 'sunos', '', 'unknown')), ['default']);
+});
+
+test('several plain commands are one readable line; anything more than that is packed, and a packed line is known as one', () => {
+  const j = e.joinPlainLines;
+  assert.strictEqual(j('cd /srv/store\ngit pull --ff-only\nnpm ci --omit=dev'), 'cd /srv/store; git pull --ff-only; npm ci --omit=dev');
+  assert.strictEqual(j('  uptime  \n\n\tfree -m\r\ndf -h\n'), 'uptime; free -m; df -h', 'blank lines and the space around a line do not count');
+  assert.strictEqual(j('echo "a b"\necho \'c d\''), 'echo "a b"; echo \'c d\'');
+  // "; " and not "&&": the next command runs whatever the one before it came to, as it does in the script
+  assert.ok(!j('false\necho still here').includes('&&'));
+  // one line is left as it is, and so is a long list: that is a script to read in a dialog, not on a prompt
+  assert.strictEqual(j('df -h'), undefined);
+  assert.strictEqual(j(Array.from({ length: 13 }, (_, i) => `echo ${i}`).join('\n')), undefined);
+  // more than a plain command on some line: joining could change what it means
+  for (const text of [
+    'if true\nthen echo x\nfi', 'for f in a b\ndo echo $f\ndone', 'while true; do\nsleep 1\ndone', 'case $x in\na) echo a ;;\nesac',
+    'f() {\necho x\n}', 'echo a \\\n  b', 'ls |\nwc -l', 'true &&\necho x', 'cat <<EOF\nx\nEOF', 'echo a # a note\necho b', '# only a note\nls',
+    'echo "a\nb"', "echo 'a\nb'", 'sleep 5 &\necho x', 'echo `date`\nls', 'set -e\nls', 'exit 1\nls', 'exec bash\nls', 'trap : INT\nls', '{ echo a\necho b; }', '(cd /tmp\nls)',
+  ]) {
+    assert.strictEqual(j(text), undefined, JSON.stringify(text));
+  }
+  // typed: the joined line where the shell reads it as sh would, packed where it would not
+  assert.strictEqual(e.sessionLine('cd /srv\nls -la', { family: 'linux', shell: 'bash' }), 'cd /srv; ls -la');
+  assert.strictEqual(e.sessionLine('cd /srv\nls -la', { family: 'macos', shell: 'zsh' }), 'cd /srv; ls -la');
+  assert.strictEqual(e.sessionLine('echo $HOME\nls', { family: 'linux', shell: 'bash' }), 'echo $HOME; ls');
+  assert.ok(e.isPackedLine(e.sessionLine('echo $HOME\nls', { family: 'macos', shell: 'zsh' })), 'zsh reads $ in its own way: packed');
+  assert.ok(e.isPackedLine(e.sessionLine('cd /srv\nls -la', { family: 'linux', shell: 'fish' })), 'a shell that is not sh: packed');
+  assert.ok(e.isPackedLine(e.sessionLine('cd /srv\nls -la', { family: 'linux', shell: 'bash', root: true })), 'as root: one other shell runs all of it');
+  // what is packed still carries the script as it was written, line by line
+  const line = e.sessionLine('cd /srv\nif [ -d app ]; then ls; fi', { family: 'linux', shell: 'bash' });
+  assert.ok(Buffer.from(/echo ([A-Za-z0-9+/=]+) \|/.exec(line)[1], 'base64').toString('utf8').includes('cd /srv\nif [ -d app ]; then ls; fi\n'));
+  // knowing a packed line
+  for (const packedOne of [line, e.runLine('ls', { family: 'linux', mode: 'close' }), e.windowsLine('Get-Date', 'session')]) {
+    assert.strictEqual(e.isPackedLine(packedOne), true, packedOne.slice(0, 40));
+  }
+  for (const plain of ['df -h', 'cd /srv; ls -la', 'sh -c "echo hello"', 'echo aGVsbG8= | base64 -d', '']) {
+    assert.strictEqual(e.isPackedLine(plain), false, plain);
+  }
+  // the note says the three things that matter, in plain words
+  assert.match(e.PACKED_NOTE, /base64/);
+  assert.match(e.PACKED_NOTE, /exactly the text shown here/);
+  assert.match(e.PACKED_NOTE, /Nothing is added and nothing is hidden/);
+  assert.match(e.PACKED_NOTE, /nothing runs until you press Enter/);
+  assert.match(e.PACKED_NOTE, /base64 -d/);
 });
 
 test('a shell on this computer at its prompt: the plain text is typed, not the program that finds the system out', () => {
@@ -1973,6 +2018,9 @@ function typingWorld(dir, o = {}) {
     return { get: (key, fallback) => (key in data ? data[key] : fallback), update: (key, value) => { data[key] = value; return Promise.resolve(); }, keys: () => Object.keys(data) };
   };
   const globalState = memento();
+  // the note that explains a packed line comes once per session: it is switched off here ("Don't Show Again"), so the
+  // tests that count messages count their own, and it has a test to itself that switches it back on
+  void globalState.update('scripts.packedNote.off', true);
   // what a window has of its own: its state, and the rest that the extension is handed when it starts in it
   const makeContext = () =>
     ({ extensionUri: Uri.file(path.join(__dirname, '..')), globalStorageUri: Uri.file(path.join(dir, 'storage')), globalState, workspaceState: memento(), subscriptions: [] });
@@ -2007,7 +2055,7 @@ function typingWorld(dir, o = {}) {
     return t;
   };
   return {
-    said, answers, settings, written, commands, refuse, window, controller, catalog, picked, vscode, terminal, local, log, bin, shells, only, store,
+    said, answers, settings, written, commands, refuse, window, controller, catalog, picked, vscode, terminal, local, log, bin, shells, only, store, globalState,
     /** the extension as it starts in another window (the stand-in is to be that window by then): the same scripts and config, a state of its own */
     another() { const c = make(makeContext()); others.push(c); return c; },
     /** the extension as it starts again in the window of `c`, after Reload Window */
@@ -2064,8 +2112,8 @@ if (POSIX) {
       assert.ok(web, 'the made-up config is the one that is read');
 
       const disk = await put({ name: 'Disk space', danger: 'safe', body: 'df -h' });
-      const steps = await put({ name: 'Two steps', body: 'cd /srv\nls -la' });
-      const wipe = await put({ name: 'Wipe', danger: 'destructive', body: 'rm -rf /srv/cache\nrm -rf /srv/tmp' });
+      const steps = await put({ name: 'Two steps', body: 'cd /srv\nif [ -d app ]; then ls -la app; fi' });
+      const wipe = await put({ name: 'Wipe', danger: 'destructive', body: 'rm -rf /srv/cache\nfor d in tmp old; do rm -rf "/srv/$d"; done' });
       const restart = await put({ name: 'Restart nginx', root: true, body: 'systemctl restart nginx' });
       const long = await put({ name: 'Long', body: Array.from({ length: 20 }, (_, i) => `echo ${i}`).join('\n') });
       const asks = await put({ name: 'Tail a log', danger: 'safe', body: 'tail -n 20 /var/log/{{service}}.log' });
@@ -2105,7 +2153,7 @@ if (POSIX) {
       assert.strictEqual(w.said.filter(x => x.kind === 'dialog').length, 1, 'one question, not two');
       assert.strictEqual(term.sent.length, 1);
       assert.ok(packed(term.sent[0][0]) && term.sent[0][1] === false);
-      assert.strictEqual(unpacked(term.sent[0][0]), e.buildPayload('cd /srv\nls -la', { family: 'unknown', mode: 'session' }));
+      assert.strictEqual(unpacked(term.sent[0][0]), e.buildPayload('cd /srv\nif [ -d app ]; then ls -la app; fi', { family: 'unknown', mode: 'session' }));
       assert.deepStrictEqual(w.written, [[KEY, false, 1]], 'ConfigurationTarget.Global');
       const told = w.said.filter(x => x.kind === 'message');
       assert.deepStrictEqual(told.map(x => [x.text, x.buttons]),
@@ -2218,18 +2266,22 @@ if (POSIX) {
       const official = merged.commands.find(x => x.official && x.cmd && !x.placeholders?.length && x.os.includes('linux'));
       const added = merged.commands.find(x => !x.official);
       assert.ok(official && added && added.source.startsWith('custom:'), 'one command of the Market and one of a catalog the user added');
-      const fresh = await put({ name: 'Never typed before', body: 'cd /tmp\npwd' });
+      // more than a list of plain commands, so it is typed packed
+      const fresh = await put({ name: 'Never typed before', body: 'cd /tmp\nif [ -d x ]; then pwd; fi' });
+      const steps2 = await put({ name: 'Plain steps', body: 'cd /tmp\npwd' });
       for (const where of ['a terminal that is not known', 'a host\'s terminal']) {
         const known = where !== 'a terminal that is not known';
         term = known ? w.session('store-web-1') : w.plain();
         let at = 0;
         for (const [what, ref, isPacked] of [
           ['your own, one plain line', { id: disk.id }, false],
-          ['your own, several lines', { id: fresh.id }, true],
+          ['your own, several plain commands', { id: steps2.id }, false],
+          ['your own, a block over several lines', { id: fresh.id }, true],
           ['marked destructive', { id: wipe.id }, true],
           ['needs root', { id: restart.id }, true],
           ['from the Market', { id: `${official.source}:cmd:${official.id}` }, undefined],
-          ['from a catalog you added', { id: `${added.source}:cmd:${added.id}` }, true],
+          // two plain commands: typed as one line that can be read, like any other text of that shape
+          ['from a catalog you added', { id: `${added.source}:cmd:${added.id}` }, false],
         ]) {
           reset();
           await c.run(ref, { how: 'paste' });
@@ -2329,7 +2381,7 @@ if (POSIX) {
       // ---- running is another thing: it asks as "Show the command and ask first" says, with the switch off as with it on
       term = w.session('store-web-1');
       // a text that was typed without its question was not shown: with the question switched on again, it comes for that text
-      const reads = await put({ name: 'Two reads', danger: 'safe', body: 'df -h\nuptime' });
+      const reads = await put({ name: 'Two reads', danger: 'safe', body: 'df -h\nif true; then uptime; fi' });
       reset();
       await type(reads);
       assert.ok(quiet() && term.sent.length === 1 && packed(term.sent[0][0]));
@@ -2434,6 +2486,92 @@ if (POSIX) {
       term = w.plain();
       await c.run({ id: net.id }, { how: 'paste' });
       assert.ok(packed(term.sent[0][0]));
+    } finally {
+      w.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }]);
+
+  waiting.push(['a prompt of the Market is typed as plain text: its words by default, or the command of the assistant the settings name', async () => {
+    const dir = tmp();
+    const w = typingWorld(dir);
+    try {
+      const c = w.controller;
+      const cat = require('../out/catalog');
+      w.settings[KEY] = false;
+      const merged = await w.catalog.get({ update: false });
+      const prompt = merged.commands.find(x => x.id === 'ai-health-check');
+      const ref = { id: `${prompt.source}:cmd:${prompt.id}` };
+      const words = cat.promptText(prompt.prompt);
+      for (const [setting, typed] of [[undefined, words], ['text', words], ['claude', `claude '${words}'`], ['codex', `codex '${words}'`], ['something else', words]]) {
+        if (setting === undefined) delete w.settings['sshManager.market.assistant']; else w.settings['sshManager.market.assistant'] = setting;
+        w.said.length = 0;
+        const term = w.plain();
+        await c.run(ref, { how: 'paste' });
+        assert.deepStrictEqual(term.sent, [[typed, false]], `${setting}: plain text, without Enter`);
+        assert.strictEqual(w.said.filter(x => x.kind === 'dialog').length, 0, `${setting}: nothing to ask about a line that can be read`);
+        assert.ok(!w.said.some(x => /base64/.test(x.text ?? '')), `${setting}: nothing is packed`);
+      }
+      // the same into a host's terminal
+      w.settings['sshManager.market.assistant'] = 'claude';
+      const session = w.session('store-web-1');
+      await c.run(ref, { how: 'paste', hosts: [c.hostByName('store-web-1')] });
+      assert.deepStrictEqual(session.sent, [[`claude '${words}'`, false]]);
+    } finally {
+      w.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }]);
+
+  waiting.push(['typing readable where it can be, and saying plainly what a packed line is', async () => {
+    const dir = tmp();
+    const w = typingWorld(dir);
+    try {
+      const c = w.controller;
+      w.settings[KEY] = false;
+      const plain = (await c.put({ name: 'Update the store', danger: 'safe', body: 'cd /srv/store\ngit pull --ff-only\nnpm ci --omit=dev' })).script;
+      const block = (await c.put({ name: 'Check the app', danger: 'safe', body: 'cd /srv\nif [ -d app ]; then ls -la app; fi' })).script;
+      const notes = () => w.said.filter(x => x.kind === 'message' && /base64/.test(x.text));
+
+      // a few plain commands, one a line: one readable line with "; " between them, and nothing to explain
+      let term = w.plain();
+      await c.run({ id: plain.id }, { how: 'paste' });
+      assert.deepStrictEqual(term.sent, [['cd /srv/store; git pull --ff-only; npm ci --omit=dev', false]]);
+      assert.strictEqual(notes().length, 0);
+      assert.ok(!w.said.some(x => x.kind === 'status' && /base64/.test(x.text)));
+
+      // the tests have the note switched off: nothing is said about a packed line either
+      term = w.plain();
+      await c.run({ id: block.id }, { how: 'paste' });
+      assert.ok(packed(term.sent[0][0]));
+      assert.strictEqual(notes().length, 0);
+      assert.ok(w.said.some(x => x.kind === 'status' && x.text === '“Check the app” was typed as one line of base64. Press Enter in the terminal to run it.'));
+
+      // switched on (as it is for a user): said once in a session, in plain words, with the text one click away
+      await w.stateOf(c).update('unused', 1);
+      const ctxState = w.contextOf ? w.contextOf(c).globalState : null;
+      const fresh = w.another();
+      const gs = w.globalState;
+      await gs.update('scripts.packedNote.off', undefined);
+      w.said.length = 0;
+      term = w.plain();
+      await fresh.run({ id: block.id }, { how: 'paste' });
+      assert.strictEqual(notes().length, 1);
+      assert.strictEqual(notes()[0].text, 'What was typed is “Check the app” as one line of base64: the same text in letters and digits, which every shell hands on unchanged. Nothing is added or hidden, and nothing runs until you press Enter.');
+      assert.deepStrictEqual(notes()[0].buttons, ['Show Its Text', "Don't Show Again"]);
+      term = w.plain();
+      await fresh.run({ id: block.id }, { how: 'paste' });
+      assert.strictEqual(notes().length, 1, 'once a session');
+
+      // Don't Show Again is kept
+      const third = w.another();
+      w.said.length = 0;
+      w.answers.push(['message', "Don't Show Again"]);
+      term = w.plain();
+      await third.run({ id: block.id }, { how: 'paste' });
+      await new Promise(r => setTimeout(r, 20));
+      assert.strictEqual(gs.get('scripts.packedNote.off'), true);
+      void ctxState;
     } finally {
       w.close();
       fs.rmSync(dir, { recursive: true, force: true });
@@ -2600,7 +2738,7 @@ if (POSIX) {
 
       const disk = await put({ name: 'Disk space', danger: 'safe', body: 'df -h' });
       const update = await put({ name: 'Update lists', danger: 'safe', body: '', variants: { apt: 'apt-get update', dnf: 'dnf check-update', apk: 'apk update' } });
-      const steps = await put({ name: 'Two steps', danger: 'safe', body: 'cd /srv\nls -la' });
+      const steps = await put({ name: 'Two steps', danger: 'safe', body: 'cd /srv\nif [ -d app ]; then ls -la app; fi' });
       const windows = await put({ name: 'Windows only', body: '', variants: { windows: 'Get-Date' } });
       const stay = await put({ name: 'Look around', danger: 'safe', run: 'stay', body: 'uptime' });
 
@@ -2626,7 +2764,7 @@ if (POSIX) {
       reset();
       w.answers.push(['dialog', 'Type Into Terminal']);
       await type(steps);
-      assert.deepStrictEqual(term.sent[2], [e.sessionLine('cd /srv\nls -la', { family: 'linux', brew: false, shell: 'bash' }), false], 'packed for a Linux server with bash');
+      assert.deepStrictEqual(term.sent[2], [e.sessionLine('cd /srv\nif [ -d app ]; then ls -la app; fi', { family: 'linux', brew: false, shell: 'bash' }), false], 'packed for a Linux server with bash');
       assert.ok(packed(term.sent[2][0]));
       // a script the host cannot run is not typed: it is known what the terminal is connected to
       reset();
@@ -2922,7 +3060,7 @@ if (POSIX) {
       reset();
       w.answers.push(['dialog', 'Type Into the Active Terminal Anyway'], ['dialog', 'Type Into Terminal']);
       await typeWith(elsewhere, steps);
-      assert.strictEqual(unpacked(term.sent[0][0]), e.buildPayload('cd /srv\nls -la', { family: 'unknown', mode: 'session' }), 'for no system in particular');
+      assert.strictEqual(unpacked(term.sent[0][0]), e.buildPayload('cd /srv\nif [ -d app ]; then ls -la app; fi', { family: 'unknown', mode: 'session' }), 'for no system in particular');
       // the host is added to the config: the window is that host's from then on, and the line above the list is told
       let told2 = 0;
       const listening = elsewhere.onDidChangeTarget(() => told2++);

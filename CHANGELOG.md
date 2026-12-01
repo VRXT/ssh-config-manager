@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+**Changed**
+
+- **An AI prompt is typed as plain text you can read**, never packed. By default it is the prompt
+  itself, for an assistant that is already open in that terminal. **Settings → Scripts & Market →
+  AI prompts are typed as** (`sshManager.market.assistant`) makes it `claude '…'` or `codex '…'`
+  instead: one line that starts that assistant with the prompt. **Run on…** starts the assistant
+  named there; with plain text it starts Claude Code, or Codex when Claude Code is not there
+- **A script of a few plain commands, one a line, is typed as one line** with `;` between them
+  (`cd /srv/store; git pull --ff-only`), not packed. `;` and not `&&`: each command runs whatever
+  the one before it came to, as it does in the script. A script with a block over several lines, a
+  here-document or a comment is still packed
+- **What a packed line is, said plainly**: a script that cannot be typed as plain text goes into
+  the terminal as one line of base64, which every shell hands on unchanged. A note says so where it
+  matters: on the cards of the Market, in the question before typing, in the settings and in the
+  setup, and once after such a line was typed, with **Show Its Text** one click away. It is the same
+  text, nothing is added or hidden, and nothing runs until you press Enter
+
 ## 0.9.2
 
 **Fixed**

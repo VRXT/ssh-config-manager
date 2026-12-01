@@ -11,6 +11,9 @@ import { SHORTCUTS, keyCaps } from './shortcuts';
 import { pickerFormatting, setPickerFormatting, setSettings } from './sshConfig';
 import { readRecent } from './startModel';
 import { RECENT_KEY, setStartSetting, startSettings } from './startPage';
+import { PACKED_NOTE, PACKED_TITLE } from './scriptEngine';
+import { promptAssistant } from './catalog';
+import { PROMPT_ASSISTANTS } from './scriptTypes';
 import { Store, collapseHome } from './store';
 import { SYNC_MODES, SyncMode } from './sync';
 import { SyncController } from './syncController';
@@ -194,6 +197,7 @@ export class Panels implements vscode.Disposable {
       file: collapseHome(scripts.filePath()),
       market: {
         updates: status.updates,
+        assistant: promptAssistant(vscode.workspace.getConfiguration('sshManager').get<unknown>('market.assistant')),
         // 0 = not read yet
         version: official.length ? Math.max(...official.map(s => s.version as number)) : 0,
         checked: typeof status.lastCheck === 'number' ? ago(new Date(status.lastCheck), now) : '',
@@ -230,6 +234,7 @@ export class Panels implements vscode.Disposable {
     return {
       version: String(this.context.extension.packageJSON.version ?? ''),
       wizardMode: this.wizardMode,
+      packedNote: { title: PACKED_TITLE, text: PACKED_NOTE },
       art: artUris(webview, this.context.extensionUri),
       config: {
         path: collapseHome(store.configPath),
@@ -343,6 +348,9 @@ export class Panels implements vscode.Disposable {
       case 'market':
         if (msg.key === 'updates' && typeof msg.value === 'boolean') {
           await cfg.update('market.updates', msg.value, vscode.ConfigurationTarget.Global);
+        }
+        if (msg.key === 'assistant' && (PROMPT_ASSISTANTS as readonly string[]).includes(String(msg.value))) {
+          await cfg.update('market.assistant', msg.value, vscode.ConfigurationTarget.Global);
         }
         return;
       case 'catalogs':

@@ -317,6 +317,7 @@ function appBody(d) {
         d.auto.warnings.map(x => el('div', { class: 'note' }, x)),
         codeBlock(d.auto.text, 'The script that finds the package manager on the server and installs the package'),
         el('p', { class: 'muted small tight' }, 'It finds the package manager on the server and installs the system package with it. It asks for root only for the commands that need it.'),
+        packedNote(),
       ],
       d.notes && [el('div', { class: 'where' }, 'Good to know'), el('p', {}, d.notes)],
     ];
@@ -341,6 +342,7 @@ function appBody(d) {
     w.chips.length ? el('div', { class: 'tags' }, w.chips.map(x => el('span', { class: 'tag' }, x))) : null,
     w.warnings.map(x => el('div', { class: 'note' }, x)),
     codeBlock(w.text, 'The exact commands that run'),
+    packedNote(),
     el('p', { class: 'muted small tight' }, WHO[w.as] || '', ' The commands are shown once more before they run.'),
     el('div', { class: 'row wrap acts' },
       btn(host ? 'Install on ' + host : 'Install on…', () => act('install')),
@@ -360,6 +362,12 @@ function setWay(variant) {
   if (on) on.focus();
 }
 
+/** The note that says why a command can appear in the terminal as one line of letters and digits (base64). Red, so it is not missed. */
+function packedNote() {
+  const n = S.packedNote;
+  return n ? el('div', { class: 'note bad' }, el('b', {}, n.title), n.text) : null;
+}
+
 /** The card of a prompt for an AI assistant: the words it is given, what starts on the server, and the same buttons as a command. */
 function promptBody(d) {
   const host = S.aim.host;
@@ -371,7 +379,8 @@ function promptBody(d) {
     el('div', { class: 'tags' }, el('span', { class: 'tag' }, d.unchecked ? 'Asks an AI assistant' : 'Reads and reports'), el('span', { class: 'tag' }, 'Needs Claude Code or Codex on the server'), d.on.length ? el('span', { class: 'tag' }, 'For ' + d.on.join(', ')) : null),
     d.unchecked && el('div', { class: 'note' }, el('b', {}, 'Not checked'), d.unchecked),
     el('div', { class: 'note info' }, el('b', {}, 'An AI assistant works on the server'),
-      'This starts Claude Code, or Codex when Claude Code is not there, on the server and gives it the prompt. The assistant asks you before it runs a command that is more than reading. '
+      { text: 'Run on… starts Claude Code, or Codex when Claude Code is not there, on the server and gives it the prompt. ', claude: 'Run on… starts Claude Code on the server and gives it the prompt. ',
+        codex: 'Run on… starts Codex on the server and gives it the prompt. ' }[d.assistant] + 'The assistant asks you before it runs a command that is more than reading. '
       + 'What it reads on the server is sent to the company that runs it (Anthropic or OpenAI), and its use is billed to your account there. '
       + 'The first time in a folder, the assistant asks whether you trust that folder: the prompt is taken once you have answered.'),
     d.why && el('div', { class: 'note info' }, d.why),
@@ -379,7 +388,12 @@ function promptBody(d) {
     // a prompt is sentences, not a command: it wraps, so all of it can be read without scrolling sideways
     el('div', { class: 'wrapcode' }, codeBlock(d.prompt, 'The prompt the assistant is given')),
     el('p', { class: 'muted small tight' }, 'These rules are added to every prompt: ' + d.rules),
-    run && [el('div', { class: 'where' }, 'The command that starts it' + (S.aim.label ? ' on ' + S.aim.label : '')), codeBlock(run.text, 'The exact command')],
+    // what a click in the Scripts list puts into the terminal: plain text, never packed
+    d.typed && [el('div', { class: 'where' }, 'Typed into a terminal as'),
+      el('div', { class: 'wrapcode' }, codeBlock(d.typed, 'What is typed, as plain text')),
+      el('p', { class: 'muted small tight' }, { text: 'The prompt itself, as plain text, for an assistant that is already open in that terminal. ', claude: 'One line that starts Claude Code with the prompt. ',
+        codex: 'One line that starts Codex with the prompt. ' }[d.assistant] + 'Enter is yours to press. To change it: Settings → Scripts & Market → AI prompts are typed as.')],
+    run && [el('div', { class: 'where' }, 'Run on… starts it with' + (S.aim.label ? ' on ' + S.aim.label : '')), codeBlock(run.text, 'The exact command')],
     run ? el('div', { class: 'row wrap acts' },
       btn(host ? 'Run on ' + host : 'Run on…', () => send('run', Object.assign({ id: d.id }, host ? { host } : {}))),
       addButton({ command: d.id }),
@@ -406,6 +420,7 @@ function commandBody(d) {
       codeBlock(t.text, 'The exact command' + (t.label ? ' for ' + t.label : '')),
     ]),
     several && el('p', { class: 'muted small tight' }, 'The system is not known yet, so the text that fits is picked on the server when the command runs.'),
+    (d.packed || several) && packedNote(),
     d.asks.length ? el('p', { class: 'muted small tight' }, 'Asks first for: ', d.asks.map(a => a.label + (a.default ? ` (suggests ${a.default})` : '')).join(', '), '.') : null,
     d.texts.length ? el('div', { class: 'row wrap acts' },
       btn(host ? 'Run on ' + host : 'Run on…', () => send('run', Object.assign({ id: d.id }, host ? { host } : {}))),

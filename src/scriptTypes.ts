@@ -94,6 +94,11 @@ export interface Script {
   requires?: string[];
   /** set on a copy saved from a catalog: where it came from */
   source?: { catalog: string; id: string };
+  /**
+   * Set on a prompt for an AI assistant that is shown straight from a catalog: its words. Typing such an entry puts
+   * the words (or the assistant's command with them) into the terminal as plain text. Not kept in the scripts file.
+   */
+  prompt?: string;
   /** when it was last changed, ms since 1970: the newer copy wins when two computers edited the same file */
   updated: number;
 }
@@ -280,6 +285,13 @@ export type ScriptRecent = (typeof SCRIPT_RECENTS)[number];
 export const OS_DETECT_MODES = ['auto', 'ask', 'off'] as const;
 /** `auto`: look up the system when a script needs it. `ask`: only from "Detect System". `off`: never log in for it. */
 export type OsDetectMode = (typeof OS_DETECT_MODES)[number];
+
+export const PROMPT_ASSISTANTS = ['text', 'claude', 'codex'] as const;
+/**
+ * What a prompt of the Market is put into a terminal as (setting `market.assistant`): `text` is the words alone, for
+ * an assistant that is already open there; `claude` and `codex` are that assistant's command with the words.
+ */
+export type PromptAssistant = (typeof PROMPT_ASSISTANTS)[number];
 
 /** The repository the online catalog update is read from. */
 export const CATALOG_URL = 'https://raw.githubusercontent.com/VRXT/ssh-config-manager/main/catalog/catalog.json';

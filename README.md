@@ -400,10 +400,19 @@ box, or make the folders in the Scripts list.
 
 A list of your scripts that stays in view while you work. The line above it names the host of the
 terminal you are in ("Runs in: store-web-1 · Ubuntu 24.04 · apt"), and a click on a script types it
-into that terminal without pressing Enter, so you can read it first. A script that cannot be typed as
-one plain line (it has several lines, needs root, or holds characters the server's shell would read
-differently) is packed into one line that cannot be read; its text is shown to you in a dialog first,
-unless you chose never to be asked about your own scripts. With no terminal open, the click offers to
+into that terminal without pressing Enter, so you can read it first. A script of a few plain commands,
+one a line, is typed as one line with `;` between them (`cd /srv/store; git pull --ff-only`). A script
+that cannot be typed as plain text (a block over several lines, it needs root, or it holds characters
+the server's shell would read differently) is packed into one line of base64; its text is shown to you
+in a dialog first, unless you chose never to be asked about your own scripts.
+
+**Why base64?** The line is typed into a shell the extension knows little about: bash, zsh, fish or
+another one, on your computer or on a server. They disagree about characters such as `$`, `!` and
+`*`, and a line break typed into a terminal is Enter. Base64 is only letters, digits, `+`, `/` and
+`=`, which every shell hands on unchanged. It is exactly the text of your script: nothing is added,
+nothing is hidden, and nothing runs until you press Enter. To read a packed line yourself, copy the
+letters and run `echo THE-LETTERS | base64 -d`. The first time a packed line is typed in a session,
+a message says so and offers **Show Its Text**. With no terminal open, the click offers to
 run the script on a host instead; it never runs it by itself. A terminal whose session has ended (you
 typed `exit`, or the connection was lost) is a shell on your own computer again, so nothing is typed
 into it without asking, and the same goes for a terminal that was not opened to a host from here.
@@ -586,10 +595,14 @@ groups: health check, network, performance and tuning, security review, logs and
 containers, web servers, databases, disk and backups, code and deploys. "Find out why the server is
 slow", "Review the firewall rules", "What fills the disk", "Why does a container keep restarting".
 
-- **Run on…** starts **Claude Code** on the server, or **Codex** when Claude Code is not there, and
-  gives it the prompt. One of the two has to be installed on the server: both are in the Market under
-  **Apps → AI**. **Add to My Scripts** keeps an editable copy, **Copy Prompt** puts the words on the
-  clipboard
+- **Typed into a terminal, a prompt is plain text you can read**, never packed. By default it is the
+  prompt itself, for an assistant that is already open in that terminal. **Settings → Scripts &
+  Market → AI prompts are typed as** makes it `claude '…'` or `codex '…'` instead: one line that
+  starts that assistant with the prompt
+- **Run on…** starts the assistant named in that setting on the server and gives it the prompt; with
+  plain text it starts **Claude Code**, or **Codex** when Claude Code is not there. The assistant has
+  to be installed on the server: both are in the Market under **Apps → AI**. **Add to My Scripts**
+  keeps an editable copy, **Copy Prompt** puts the words on the clipboard
 - **Every prompt ends with the same rules**, added by the extension, so a catalog cannot leave them
   out: only read and report; do not change, install, update, restart, stop or delete anything; do
   not print passwords, keys or tokens; explain a fix and ask before doing it
@@ -657,6 +670,7 @@ file to your other computers. A few belong to the computer and live in VS Code's
 | `sshManager.scripts.rowButton` | `scripts` | Buttons on a host in the Hosts panel: `scripts` (the bolt and its menu), `both` (also Install an App…), `market` or `none` |
 | `sshManager.scripts.recent` | `3` | How many recently run scripts a host shows first, under it and in its Run Script… list: `0`, `3`, `5` or `10` |
 | `sshManager.scripts.detectSystem` | `auto` | Looking up what a server runs: `auto` (when needed), `ask` (only from Detect System) or `off` |
+| `sshManager.market.assistant` | `text` | What an AI prompt is typed into a terminal as: `text` (the prompt itself), `claude` or `codex` (that assistant's command with the prompt). Run on… starts the assistant named here |
 | `sshManager.market.updates` | `true` | Download updates of the Market catalog from the extension's GitHub repository |
 | `sshManager.market.catalogs` | `[]` | Catalogs of your own: file paths or `https://` addresses |
 

@@ -1226,18 +1226,76 @@ const NOT_AS_IT_READS = /[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u20
  * `shell` is the server's login shell when it is known.
  */
 export function sessionLine(text: string, o: Omit<PayloadOptions, 'mode'> & { shell?: string }): string {
-  const t = normalize(text).trim();
-  const oneLine = t !== '' && !NOT_AS_IT_READS.test(t) && Buffer.byteLength(t, 'utf8') <= TYPED_LINE_MAX && !/!(?![\s=(]|$)/.test(t);
+  const whole = normalize(text).trim();
   if (o.family === 'windows') {
-    return oneLine && isPowerShell(o.shell) ? t : windowsLine(t, 'session');
+    const oneLine = whole !== '' && !NOT_AS_IT_READS.test(whole) && Buffer.byteLength(whole, 'utf8') <= TYPED_LINE_MAX && !/!(?![\s=(]|$)/.test(whole);
+    return oneLine && isPowerShell(o.shell) ? whole : windowsLine(whole, 'session');
   }
+  // a few plain commands, one a line, are typed as one line that reads the same: `cd /srv; ls -la`
+  const t = joinPlainLines(whole) ?? whole;
+  const oneLine = t !== '' && !NOT_AS_IT_READS.test(t) && Buffer.byteLength(t, 'utf8') <= TYPED_LINE_MAX && !/!(?![\s=(]|$)/.test(t);
   const wrapped = (!!o.root && !o.brew) || !!o.runAs;
   const asSh = SH_LIKE.has(o.shell ?? '') && !(MAYBE_ZSH.has(o.shell ?? '') && ZSH_READS_DIFFERENTLY.test(t));
   if (oneLine && !wrapped && !t.startsWith('#') && asSh) {
     return t;
   }
-  return remoteLine(buildPayload(t, { ...o, mode: 'session' }), { session: true });
+  return remoteLine(buildPayload(whole, { ...o, mode: 'session' }), { session: true });
 }
+
+/** Words that open, continue or close a compound command: a line that starts or ends with one is part of something larger. */
+const SHELL_WORDS = new Set(['if', 'then', 'else', 'elif', 'fi', 'for', 'while', 'until', 'do', 'done', 'case', 'esac', 'function', 'select', 'in', '{', '}', '(', ')', '!', 'time', '[[', ']]']);
+
+/**
+ * Several plain commands, one a line, as one line with `; ` between them: the same commands in the
+ * same order, run the same way (each one whatever the one before it came to, as in the script; `&&`
+ * would stop at the first that fails, and so change what the script does). Undefined when the text
+ * is one line already, or when any line is more than a plain command, so that joining could change
+ * its meaning: a line that goes on in the next one, a compound command, a here-document, a comment,
+ * a quote that is left open, a job sent to the background.
+ */
+export function joinPlainLines(text: string): string | undefined {
+  const lines = normalize(text).split('\n').map(l => l.trim()).filter(l => l !== '');
+  if (lines.length < 2 || lines.length > 12) {
+    return undefined;
+  }
+  for (const line of lines) {
+    const words = line.split(/\s+/);
+    const count = (ch: string) => line.split(ch).length - 1;
+    if (
+      line.includes('#') || line.includes('<<') || line.includes('`') || line.includes('\\')
+      || /[;&|({]$/.test(line) || /^[;&|)}]/.test(line) || line.includes(';;')
+      || count("'") % 2 !== 0 || count('"') % 2 !== 0
+      // a group or a subshell that opens on one line and closes on another
+      || count('(') !== count(')') || count('{') !== count('}') || /^[({]/.test(line)
+      || SHELL_WORDS.has(words[0]) || SHELL_WORDS.has(words[words.length - 1])
+      || /^[A-Za-z_][A-Za-z0-9_]*\s*\(\)/.test(line)
+      // these act on the shell the line is typed into (end it, replace it, change how it goes on), not on a shell of the script's own
+      || /^(exit|return|exec|set|trap)\b/.test(line)
+    ) {
+      return undefined;
+    }
+  }
+  return lines.join('; ');
+}
+
+/**
+ * True for a line that carries its text packed (base64), as `remoteLine` and `windowsLine` make it:
+ * what stands in the terminal then cannot be read as it is.
+ */
+export function isPackedLine(line: string): boolean {
+  return /^(?:exec )?sh -c '(?:trap : INT; )?echo [A-Za-z0-9+/=]+ \| /.test(line) || /-EncodedCommand\s+[A-Za-z0-9+/=]+/i.test(line);
+}
+
+/** The heading of the note that says why a script can appear as a line of letters and digits. */
+export const PACKED_TITLE = 'Why it can look like a long line of letters in the terminal';
+/**
+ * The note itself, for every page that shows a command which may be typed or sent packed. Said plainly, because a line
+ * nobody can read is a fair thing to distrust.
+ */
+export const PACKED_NOTE = 'A script of several lines, or one with characters such as $ ! * that shells read in different ways, is put into the terminal '
+  + 'as one line of base64: only letters, digits, +, / and =, which every shell (bash, zsh, fish and the others) hands on unchanged. '
+  + 'It is exactly the text shown here. Nothing is added and nothing is hidden, and nothing runs until you press Enter. '
+  + 'To read it yourself, copy the letters and run: echo THE-LETTERS | base64 -d';
 
 // ---------------------------------------------------------------- ssh
 
