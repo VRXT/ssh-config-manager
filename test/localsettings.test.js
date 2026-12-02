@@ -1286,7 +1286,8 @@ for (const c of [
     const win = open(pc, 'second', second);
     never(pc, win);
     const a = start(open(pc, 'first', { profile: c.first || undefined }));
-    await sleep(150);
+    // as soon as the first window has copied, and not a fixed time: on a busy machine the copy takes longer
+    await until(() => pc.state().legacy !== undefined && pc.state().copying === undefined && localKeys(pc)[K.configFile] !== undefined, 3000);
     assert.deepStrictEqual([localKeys(pc), pc.state().legacy, pc.state().copying], [{ [K.configFile]: scratch }, [had(scratch)], undefined], 'the first window copied');
     const b = start(win);
     const kept = () => [b.values.configFile, b.store.configPath, b.values.held, b.settings.heldWhy, b.settings.settled];
