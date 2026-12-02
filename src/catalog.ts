@@ -712,6 +712,34 @@ export function promptLine(prompt: string, assistant: PromptAssistant): string {
   return assistant === 'text' ? words : `${assistant} '${words.replace(/'/g, `'\\''`)}'`;
 }
 
+/**
+ * The words of a prompt, out of the command that was made for it: for a copy of a prompt that was saved with "Add to
+ * My Scripts", which is kept as a script like any other and no longer says that it is a prompt. Undefined for
+ * anything that is not, to the letter, a command `promptCommand` makes: a copy the user changed is theirs, and is
+ * treated as the script it now is.
+ */
+export function promptOfCommand(body: string): string | undefined {
+  const text = body.replace(/\r\n?/g, '\n').trim();
+  const unquote = (s: string) => s.split(`'\\''`).join(`'`);
+  // no assistant named: the words in a variable, with the rules after a blank line
+  const any = /^PATH="[^\n]*"\nscm_prompt='([\s\S]*)'\nif command -v claude >\/dev\/null 2>&1; then\n/.exec(text);
+  if (any) {
+    const words = unquote(any[1]);
+    const tail = `\n\n${PROMPT_RULES}`;
+    const prompt = words.endsWith(tail) ? words.slice(0, -tail.length) : undefined;
+    return prompt !== undefined && promptCommand(prompt) === text ? prompt : undefined;
+  }
+  // one assistant named: its command with the words and the rules on one line
+  const named = /^PATH="[^\n]*"\nif command -v (claude|codex) >\/dev\/null 2>&1; then\n\1 '([\s\S]*)'\nelse\n/.exec(text);
+  if (named) {
+    const words = unquote(named[2]);
+    const tail = ` ${PROMPT_RULES}`;
+    const prompt = words.endsWith(tail) ? words.slice(0, -tail.length) : undefined;
+    return prompt !== undefined && promptCommand(prompt, named[1] as PromptAssistant) === text ? prompt : undefined;
+  }
+  return undefined;
+}
+
 /** A prompt for an AI assistant: a command whose text the extension makes from the prompt's words. */
 function promptOf(p: Problems, v: Record<string, unknown>, packs: CatalogGroup[]): CatalogCommand | undefined {
   const before = p.list.length;

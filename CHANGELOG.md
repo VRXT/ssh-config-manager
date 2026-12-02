@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+**Fixed**
+
+- **An AI prompt saved with "Add to My Scripts" was still typed packed in base64**, whatever
+  **AI prompts are typed as** said. A saved prompt is now typed like one from the Market: the
+  prompt itself as plain text, or `claude '…'` or `codex '…'`. A saved prompt whose text you
+  changed is your own script, and is typed like any other
+
 ## 0.9.3
 
 **Changed**

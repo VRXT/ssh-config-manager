@@ -240,6 +240,25 @@ test('prompts for an AI assistant: at least 50, every one ends with the rules, a
   assert.strictEqual(c.commandScript(prompts[0], 'builtin', 'claude').body, c.promptCommand(prompts[0].prompt, 'claude'));
   assert.strictEqual(c.commandScript(prompts[0], 'builtin').prompt, prompts[0].prompt);
   assert.strictEqual(c.commandScript(catalog.commands.find(x => x.prompt === undefined), 'builtin', 'claude').prompt, undefined, 'a command is no prompt');
+  // a prompt saved with "Add to My Scripts" is kept as a script: its words are read back from its text, so it is typed
+  // the way the setting says and never packed
+  for (const x of prompts) {
+    for (const how of types.PROMPT_ASSISTANTS) {
+      const saved = c.commandScript(x, 'builtin', how).body;
+      assert.strictEqual(c.promptOfCommand(saved), x.prompt, `${x.id} saved as ${how}`);
+      assert.strictEqual(c.promptOfCommand(saved.replace(/\n/g, '\r\n') + '\n'), x.prompt);
+      for (const typedAs of types.PROMPT_ASSISTANTS) {
+        const line = c.promptLine(c.promptOfCommand(saved), typedAs);
+        assert.ok(!engine.isPackedLine(line) && !line.includes('\n') && !/base64/.test(line), `${x.id}: a saved copy is plain text`);
+      }
+    }
+  }
+  assert.strictEqual(c.promptOfCommand(c.promptCommand(tricky)), tricky);
+  assert.strictEqual(c.promptOfCommand(c.promptCommand(tricky, 'claude')), tricky);
+  assert.strictEqual(c.promptOfCommand(c.promptCommand(tricky) + '\necho more'), undefined, 'a changed copy is the script it now is');
+  assert.strictEqual(c.promptOfCommand(c.promptCommand(tricky).replace('claude "$scm_prompt"', 'claude --x "$scm_prompt"')), undefined);
+  assert.strictEqual(c.promptOfCommand('df -h'), undefined);
+  assert.strictEqual(c.promptOfCommand("scm_prompt='x'\nclaude \"$scm_prompt\""), undefined);
   const props = require('../package.json').contributes.configuration.properties;
   assert.deepStrictEqual(props['sshManager.market.assistant'].enum, [...types.PROMPT_ASSISTANTS]);
   assert.strictEqual(props['sshManager.market.assistant'].default, 'text');

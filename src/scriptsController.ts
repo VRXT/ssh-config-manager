@@ -20,7 +20,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import {
   MergedCatalog, TaggedApp, TaggedCommand, appSupports, checkScript, commandScript, commandSupports, findApp, findCommand, flagLabel, flagWarnings,
-  parseCatalogScriptId, recipeScript, recipeWarnings, recipesFor, runtimeInstallScript, whyNoRecipe, promptAssistant, promptLine,
+  parseCatalogScriptId, recipeScript, recipeWarnings, recipesFor, runtimeInstallScript, whyNoRecipe, promptAssistant, promptLine, promptOfCommand,
 } from './catalog';
 import { CatalogService } from './catalogService';
 import { parseEffective } from './doctor';
@@ -3389,8 +3389,11 @@ export class ScriptsController implements vscode.Disposable {
     try {
       // A prompt for an AI assistant is words, not a script: it goes in as plain text that can be read, the words alone
       // or behind the command of the assistant the settings name. Nothing of it is packed.
-      line = p.script.prompt !== undefined
-        ? promptLine(p.script.prompt, this.assistant())
+      // A copy of a prompt that was saved with "Add to My Scripts" is a script like any other in the file: it is known
+      // again by its text, as long as that is still the command that was made for the prompt.
+      const prompt = p.script.prompt ?? promptOfCommand(p.script.body);
+      line = prompt !== undefined
+        ? promptLine(prompt, this.assistant())
         : sessionLine(p.text, { family: p.os?.family ?? 'unknown', root: p.script.root, runAs: p.script.runAs, brew: p.key === 'brew', shell });
     } catch (e: any) {
       void vscode.window.showWarningMessage(String(e?.message ?? e));
