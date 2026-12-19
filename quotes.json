@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "quotes": {
+    "developerExcuses": "That code seemed so simple I didn't think it needed testing",
+    "programmingExcuses": "That process requires human oversight that nobody was providing"
+  }
+}
